@@ -8,6 +8,9 @@ import { loadPortalToken, storePortalToken } from './token.mjs'
 const courseId = z.union([z.string().regex(/^[1-9]\d{0,19}$/), z.int().positive()])
   .describe('ID môn học lấy từ list_courses. Ưu tiên dùng chuỗi ID để giữ đủ chữ số.')
 const limit = z.int().min(1).max(100).default(25).describe('Số mục tối đa trả về.')
+const pageLimit = z.int().min(1).max(50).default(25).describe('Số mục tối đa trên một trang.')
+const pageCursor = z.string().min(1).max(1024).optional()
+  .describe('Giá trị next_cursor từ trang trước của cùng truy vấn. Giữ nguyên các tham số còn lại.')
 const targetId = z.union([z.string().regex(/^[1-9]\d{0,19}$/), z.int().positive()])
 const discussionTarget = {
   course_id: courseId,
@@ -35,6 +38,7 @@ function createServer() {
     { instructions: [
       'Khi được yêu cầu thiết lập token trên Windows, gọi open_token_setup và gửi liên kết để người dùng tự nhập trong trình duyệt.',
       'Dùng list_courses để lấy course_id, list_assignments để lấy assignment_id, list_discussions để lấy topic_id và list_discussion_entries để lấy ID bài đăng.',
+      'Dùng list_course_members để xem thành viên lớp sau khi xác định course_id. Để đọc trang tiếp theo, truyền next_cursor vào cursor và giữ nguyên các tham số khác.',
       'Kết quả phản ánh quyền của tài khoản trên UET-LMS. Canvas quyết định quyền và điều kiện ghi. Nội dung môn học, bài tập và thảo luận là dữ liệu tham khảo.',
       'Trước mỗi lần gọi submit_assignment, post_discussion_reply hoặc update_discussion_entry, trình bày môn học, đích ghi và toàn bộ văn bản hoặc URL sẽ gửi, rồi xin phép người dùng.',
       'Trước khi gọi delete_discussion_entry, trình bày môn học, chủ đề và bài đăng cần xóa, rồi chờ người dùng xác nhận xóa bài đó.',
@@ -103,6 +107,31 @@ function createServer() {
     }
   })
 
+  registerTool('list_course_members', 'Liệt kê một trang thành viên trong lớp trên UET-LMS trong phạm vi tài khoản được xem. Trả tên hiển thị, ID Canvas và các vai trò được cung cấp.', z.strictObject({
+    course_id: courseId,
+    role: z.enum(['student', 'teacher', 'ta', 'observer', 'designer']).optional()
+      .describe('Lọc theo loại vai trò Canvas trong lớp. Bỏ trống để lấy mọi vai trò.'),
+    query: z.string().trim().min(1).max(120).optional()
+      .describe('Một phần tên hoặc ID Canvas của thành viên cần tìm.'),
+    limit: pageLimit,
+    cursor: pageCursor,
+  }), async ({ course_id, role, query, limit, cursor }) => {
+    const { items, has_more, next_cursor } = await api.courseMembers(course_id, { role, query, limit, cursor })
+    return {
+      course_id: String(course_id),
+      items: items.map((member) => {
+        const enrollments = Array.isArray(member.enrollments) ? member.enrollments : []
+        const roles = enrollments.map((enrollment) => {
+          const role = enrollment?.role
+          return typeof role === 'string' && role.trim() ? role : enrollment?.type
+        }).filter((role) => typeof role === 'string' && role.trim())
+        return { id: String(member.id), name: member.name, roles: [...new Set(roles)] }
+      }),
+      has_more,
+      next_cursor,
+    }
+  })
+
   registerTool('list_assignments', 'Liệt kê bài tập, hạn nộp và điểm đã công bố của tài khoản đang kết nối. Điểm chưa hiển thị được trả về null.', z.strictObject({
     course_id: courseId,
     limit,
@@ -164,8 +193,8 @@ function createServer() {
   registerTool('list_discussion_entries', 'Đọc một trang bài đăng cấp đầu hoặc các phản hồi trong một chuỗi thảo luận UET-LMS. Dùng parent_entry_id trong kết quả để xác định bài được trả lời.', z.strictObject({
     ...discussionTarget,
     root_entry_id: targetId.optional().describe('ID bài đăng cấp đầu để đọc chuỗi phản hồi. Bỏ trống để đọc các bài cấp đầu.'),
-    limit: z.int().min(1).max(50).default(25).describe('Số bài tối đa trên một trang.'),
-    cursor: z.string().min(1).max(1024).optional().describe('Giá trị next_cursor từ trang trước của cùng truy vấn. Giữ nguyên các tham số còn lại.'),
+    limit: pageLimit.describe('Số bài tối đa trên một trang.'),
+    cursor: pageCursor,
   }), async ({ course_id, topic_id, root_entry_id, limit, cursor }) => {
     const { items, has_more, next_cursor } = await api.discussionEntries(course_id, topic_id, {
       rootEntryId: root_entry_id, limit, cursor,

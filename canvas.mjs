@@ -82,6 +82,18 @@ export class CanvasApi {
     return this.#list('/api/v1/courses', filters, limit)
   }
 
+  courseMembers(courseId, { role, query, limit, cursor }) {
+    const filters = { 'include[]': 'enrollments' }
+    if (role !== undefined) filters['enrollment_type[]'] = role
+    if (query !== undefined) filters.search_term = query
+    return this.#readPage('/api/v1/courses/' + courseId + '/users', filters, {
+      limit,
+      cursor,
+      validItem: (member) => validId(member.id) && typeof member.name === 'string' && member.name.trim().length > 0,
+      invalidResponse: 'UET-LMS không trả về danh sách thành viên lớp hợp lệ.',
+    })
+  }
+
   assignments(courseId, limit) {
     return this.#list('/api/v1/courses/' + courseId + '/assignments', { 'include[]': 'submission' }, limit)
   }
@@ -131,23 +143,15 @@ export class CanvasApi {
     }
   }
 
-  async discussionEntries(courseId, topicId, { rootEntryId, limit, cursor }) {
+  discussionEntries(courseId, topicId, { rootEntryId, limit, cursor }) {
     const path = '/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries' +
       (rootEntryId === undefined ? '' : '/' + rootEntryId + '/replies')
-    const initial = new URL(path, PORTAL_ORIGIN)
-    initial.searchParams.set('per_page', String(limit))
-    if (cursor !== undefined) initial.searchParams.set('page', cursor)
-    const { data, links } = await this.#get(initial, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
-    if (!Array.isArray(data) || data.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry) || !validId(entry.id))) {
-      throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về danh sách bài thảo luận hợp lệ.')
-    }
-    const next = nextPage(links, initial)
-    const nextCursor = next?.searchParams.get('page') ?? null
-    if (next && (!nextCursor || nextCursor.length > 1024 || nextCursor === cursor)) {
-      throw new CanvasError('INVALID_PAGINATION', 'UET-LMS gửi mã phân trang không hợp lệ hoặc bị lặp.')
-    }
-    // Chỉ trả mã trang; các tham số khác từ Link không được chuyển sang lần gọi sau.
-    return { items: data, has_more: Boolean(next), next_cursor: nextCursor }
+    return this.#readPage(path, {}, {
+      limit,
+      cursor,
+      validItem: (entry) => validId(entry.id),
+      invalidResponse: 'UET-LMS không trả về danh sách bài thảo luận hợp lệ.',
+    })
   }
 
   async submitAssignment(courseId, assignmentId, { text, url }) {
@@ -274,6 +278,23 @@ export class CanvasApi {
       end_date: end.toISOString(),
       active_only: 'true',
     }, limit)
+  }
+
+  async #readPage(path, filters, { limit, cursor, validItem, invalidResponse }) {
+    const url = new URL(path, PORTAL_ORIGIN)
+    url.search = new URLSearchParams({ ...filters, per_page: String(limit) })
+    if (cursor !== undefined) url.searchParams.set('page', cursor)
+    const { data, links } = await this.#get(url, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
+    if (!Array.isArray(data) || data.some((item) => !item || typeof item !== 'object' || Array.isArray(item) || !validItem(item))) {
+      throw new CanvasError('INVALID_RESPONSE', invalidResponse)
+    }
+    const next = nextPage(links, url)
+    const nextCursor = next?.searchParams.get('page') ?? null
+    if (next && (!nextCursor || nextCursor.length > 1024 || nextCursor === cursor)) {
+      throw new CanvasError('INVALID_PAGINATION', 'UET-LMS gửi mã phân trang không hợp lệ hoặc bị lặp.')
+    }
+    // Chỉ trả mã trang để lần gọi sau giữ nguyên các bộ lọc ban đầu.
+    return { items: data, has_more: Boolean(next), next_cursor: nextCursor }
   }
 
   async #list(path, filters, limit) {

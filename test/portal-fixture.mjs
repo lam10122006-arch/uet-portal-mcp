@@ -134,6 +134,63 @@ globalThis.fetch = async (url, options) => {
   }
   assert.equal(options.method, 'GET')
 
+  const membersMatch = /^\/api\/v1\/courses\/(9007199254740993|321|7403|771[1-4])\/users$/.exec(url.pathname)
+  if (membersMatch) {
+    const courseId = membersMatch[1]
+    assert.deepEqual(url.searchParams.getAll('include[]'), ['enrollments'])
+    const role = url.searchParams.get('enrollment_type[]')
+    assert.deepEqual([...url.searchParams.keys()].sort(), [
+      'include[]', 'per_page', ...(role ? ['enrollment_type[]'] : []),
+      ...(url.searchParams.has('search_term') ? ['search_term'] : []),
+      ...(url.searchParams.has('page') ? ['page'] : []),
+    ].sort())
+    if (courseId === '321') {
+      assert.ok(['student', 'ta', 'observer', 'designer'].includes(role))
+      assert.equal(url.searchParams.get('per_page'), '50')
+      return Response.json([])
+    }
+    if (role) {
+      assert.equal(role, 'teacher')
+      assert.equal(url.searchParams.get('search_term'), 'Nguyễn Ánh 😀')
+      assert.equal(url.searchParams.get('per_page'), '1')
+      if (url.searchParams.has('page')) {
+        assert.equal(url.searchParams.get('page'), 'opaque/two')
+        return Response.json([])
+      }
+      const next = new URL(url)
+      next.searchParams.set('page', 'opaque/two')
+      next.searchParams.set('per_page', '50')
+      next.searchParams.set('include[]', 'grades')
+      next.searchParams.set('enrollment_type[]', 'student')
+      next.searchParams.set('search_term', 'Bộ lọc không được thay thế')
+      return Response.json([{ id: '9007199254740997', name: 'Nguyễn Ánh 😀', enrollments: [{ role: 'Giảng viên' }] }], {
+        headers: { Link: `<${next.href}>; rel="next"` },
+      })
+    }
+    assert.equal(url.searchParams.get('per_page'), '25')
+    if (courseId === '7403') return Response.json({ message: 'Không có quyền' }, { status: 403 })
+    if (courseId === '7711') return Response.json([{ id: 'course_9', name: 'Sai ID' }])
+    if (courseId === '7712') return Response.json([{ id: '501', name: { private: true } }])
+    if (courseId === '7713' || courseId === '7714') {
+      const next = courseId === '7713'
+        ? 'https://portal.uet.vnu.edu.vn/api/v1/users/self/profile?page=2'
+        : 'https://untrusted.invalid/api/v1/courses/7714/users?page=2'
+      return Response.json([], { headers: { Link: `<${next}>; rel="next"` } })
+    }
+    return Response.json([
+      {
+        id: '9007199254740997', name: 'Nguyễn Ánh 😀', short_name: 'Tên ngắn',
+        email: 'private@example.invalid', sis_user_id: 'SIS-PRIVATE', avatar_url: 'https://example.invalid/private.png',
+        enrollments: [
+          { role: 'Giảng viên', type: 'TeacherEnrollment', grades: { private: 'private-grades' } },
+          { role: 'Giảng viên', type: 'TeacherEnrollment' }, { type: 'TaEnrollment' },
+        ],
+      },
+      { id: 502, name: 'Bạn học', enrollments: [{ type: 'StudentEnrollment' }] },
+      { id: '503', name: 'Quan sát viên' },
+    ])
+  }
+
   if (url.pathname === '/api/v1/search/recipients') {
     assert.equal(url.searchParams.get('search'), 'Nguyễn Ánh 😀')
     assert.equal(url.searchParams.get('type'), 'user')

@@ -1,6 +1,6 @@
 # UET Portal MCP
 
-Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, bài tập, thông báo và các luồng thảo luận, nộp bài, thao tác với phản hồi và soạn tin Hộp thư trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
+Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, thành viên lớp, bài tập, thông báo và thảo luận, nộp bài, thao tác với phản hồi và soạn tin Hộp thư trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
 
 ## Cài plugin từ GitHub trên Windows
 
@@ -98,6 +98,7 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `check_connection` | Trạng thái xác thực và tên tài khoản. |
 | `open_token_setup` | Liên kết mở trang nhập token cục bộ trên Windows. |
 | `list_courses` | ID, mã, tên và thời gian môn học. Có thể lọc theo `enrollment_state`. |
+| `list_course_members` | Một trang thành viên theo `course_id`, gồm tên hiển thị, ID Canvas và vai trò nếu được cung cấp. Có thể lọc theo tên hoặc vai trò. |
 | `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
 | `list_discussions` | Tiêu đề, ID và liên kết các chủ đề thảo luận theo `course_id`. |
@@ -109,9 +110,13 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `search_inbox_recipients` | Tìm người nhận Hộp thư bằng `query`. Có thể truyền `course_id` để phân biệt người trùng tên trong một môn học. |
 | `send_inbox_message` | Tạo cuộc hội thoại Hộp thư mới với một `recipient_id` lấy từ `search_inbox_recipients`. Nhập `subject` tối đa 255 ký tự và `message` dạng văn bản thuần. Có thể truyền cùng `course_id` đã dùng để tìm người nhận. |
 
-Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. Các công cụ liệt kê ngoài `list_discussion_entries` nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn. Để đọc trang thảo luận tiếp theo, truyền `next_cursor` vào `cursor` và giữ nguyên các tham số còn lại.
+Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. `list_course_members` và `list_discussion_entries` đọc từng trang, mặc định 25 và tối đa 50 mục. Để đọc tiếp, truyền `next_cursor` khác `null` vào `cursor` và giữ nguyên các tham số còn lại. Các công cụ liệt kê khác nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn.
 
 Codex hỏi phê duyệt riêng trước mỗi lần nộp bài, đăng, sửa hoặc xóa bài thảo luận. Hãy kiểm tra môn học, mục cần thao tác và toàn bộ nội dung sẽ gửi. Lệnh xóa cần xác nhận rõ bài sẽ bị xóa.
+
+### Xem thành viên lớp
+
+Dùng `list_courses` để chọn môn học rồi gọi `list_course_members` với `course_id`. Có thể truyền một phần tên qua `query` hoặc lọc bằng `role` với giá trị `student` (sinh viên), `teacher` (giảng viên), `ta` (trợ giảng), `observer` (người quan sát) hoặc `designer` (người thiết kế khóa học). Canvas áp dụng quyền xem danh sách của tài khoản trong môn học. [API danh sách thành viên](https://developerdocs.instructure.com/services/canvas/resources/courses#method.courses.users)
 
 ### Soạn tin trong Hộp thư
 
