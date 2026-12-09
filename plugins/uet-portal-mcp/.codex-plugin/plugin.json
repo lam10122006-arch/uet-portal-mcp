@@ -10,15 +10,16 @@
   "repository": "https://github.com/lam10122006-arch/uet-portal-mcp",
   "keywords": ["uet", "portal", "canvas", "mcp", "education"],
   "mcpServers": "./.mcp.json",
+  "onboardingSkill": "./skills/ket-noi-uet-portal/SKILL.md",
   "interface": {
     "displayName": "UET Portal",
     "shortDescription": "Tra cứu môn học, bài tập và thông báo UET",
-    "longDescription": "Kết nối UET Portal bằng MCP chạy trên máy cá nhân. Dùng công cụ open_token_setup để mở biểu mẫu nhập token tại máy. Yêu cầu Node.js 22.1 trở lên; lưu token mặc định bằng Windows DPAPI.",
+    "longDescription": "Kết nối UET Portal bằng MCP chạy trên máy cá nhân. Sau khi cài, chọn Thiết lập (Setup) để dán token vào biểu mẫu cục bộ trên Windows. Biểu mẫu lưu token bằng Windows DPAPI. Cần Node.js 22.1 trở lên.",
     "developerName": "lam10122006-arch",
     "category": "Productivity",
     "websiteURL": "https://github.com/lam10122006-arch/uet-portal-mcp",
     "defaultPrompt": [
-      "Mở biểu mẫu thiết lập token UET Portal trên máy này.",
+      "Mở trang nhập token UET Portal.",
       "Liệt kê các môn học của tôi trên UET Portal.",
       "Tổng hợp các bài tập sắp đến hạn của tôi."
     ],

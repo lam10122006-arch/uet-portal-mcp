@@ -1,0 +1,2 @@
+# Giữ CRLF trong tệp cài Windows khi tải mã nguồn từ GitHub.
+/Install-UET-Portal.cmd -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
