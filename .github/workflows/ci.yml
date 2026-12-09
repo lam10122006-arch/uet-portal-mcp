@@ -68,4 +68,5 @@ jobs:
           path: |
             plugins/uet-portal-mcp/.codex-plugin/plugin.json
             plugins/uet-portal-mcp/.mcp.json
+            plugins/uet-portal-mcp/skills/**
             plugins/uet-portal-mcp/server/uet-portal-mcp.cjs
