@@ -1,4 +1,35 @@
 import assert from 'node:assert/strict'
+import childProcess from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+
+const { spawnSync } = childProcess
+const dpapiStages = ['start', 'module', 'input', 'done']
+childProcess.spawnSync = (file, args, options) => {
+  const encodedIndex = Array.isArray(args) ? args.indexOf('-EncodedCommand') + 1 : 0
+  if (!encodedIndex || !file.endsWith('powershell.exe')) return spawnSync(file, args, options)
+
+  const script = Buffer.from(args[encodedIndex], 'base64').toString('utf16le')
+  if (!script.includes('[Console]::In.ReadToEnd()')) return spawnSync(file, args, options)
+
+  const mark = (stage) => '[Console]::Error.WriteLine("UET-DPAPI-' + stage + '")'
+  const tracedScript = [
+    mark('start'),
+    script
+      .replace(/^(Import-Module .+)$/m, '$1\n' + mark('module'))
+      .replace(/^(.+ReadToEnd\(\))$/m, '$1\n' + mark('input')),
+    mark('done'),
+  ].join('\n')
+  const tracedArgs = [...args]
+  tracedArgs[encodedIndex] = Buffer.from(tracedScript, 'utf16le').toString('base64')
+  const result = spawnSync(file, tracedArgs, options)
+  if (result.status !== 0) {
+    // Chỉ ghi mốc thực thi và mã tiến trình. Dữ liệu token không xuất hiện trong log.
+    const stages = dpapiStages.filter((stage) => result.stderr?.includes('UET-DPAPI-' + stage))
+    console.error('DPAPI kiểm thử:', JSON.stringify({ stages, status: result.status, error: result.error?.code }))
+  }
+  return result
+}
+syncBuiltinESMExports()
 
 const topicPath = '/api/v1/courses/9007199254740993/discussion_topics/9'
 const rootId = '9007199254740995'

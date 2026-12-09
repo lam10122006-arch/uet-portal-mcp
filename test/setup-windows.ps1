@@ -61,7 +61,8 @@ try {
     $installRoot = Join-Path $testRoot 'Người dùng Việt/Ứng dụng UET Portal MCP'
     $configFile = Join-Path $testRoot 'Cấu hình Codex riêng/config.toml'
     [void] [IO.Directory]::CreateDirectory((Split-Path $configFile))
-    [IO.File]::WriteAllText($configFile, "# giu chu thich`nmodel = 'gpt-6.1-sol'`n[mcp_servers.other]`ncommand = 'other-tool'`n[mcp_servers.uet_portal]`nurl = 'https://old.invalid/mcp'`nbearer_token_env_var = 'OLD_TOKEN'`n")
+    # Chỉ kiểm thử đăng ký MCP; tắt đồng bộ plugin nền trong Codex home tạm để tránh khóa tệp khi dọn.
+    [IO.File]::WriteAllText($configFile, "# giu chu thich`nmodel = 'gpt-6.1-sol'`n[features]`nplugins = false`n[mcp_servers.other]`ncommand = 'other-tool'`n[mcp_servers.uet_portal]`nurl = 'https://old.invalid/mcp'`nbearer_token_env_var = 'OLD_TOKEN'`n")
     Add-Type -AssemblyName System.Windows.Forms
     $form = New-UetPortalConnectionForm -BundleRoot $bundleRoot -InstallRoot $installRoot -ConfigFile $configFile
     Assert-True ($form.Controls.Find('CanvasToken', $true)[0].UseSystemPasswordChar) 'Ô token không được che.'

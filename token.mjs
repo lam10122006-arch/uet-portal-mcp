@@ -18,7 +18,8 @@ function runDpapi(input, operation) {
   const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
   const script = [
     '$ErrorActionPreference = "Stop"',
-    'Import-Module (Join-Path $PSHOME "Modules/Microsoft.PowerShell.Security")',
+    '$PSModuleAutoLoadingPreference = "None"',
+    'Import-Module ($PSHOME + "/Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1")',
     '$value = [Console]::In.ReadToEnd()',
     ...operation,
   ].join('\n')
