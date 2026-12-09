@@ -4,41 +4,36 @@ Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể x
 
 ## Cài plugin từ GitHub trên Windows
 
-Cần Node.js 22.1 trở lên và Codex CLI có lệnh `codex plugin`. Plugin đi kèm bản chạy MCP. Nếu bạn chuyển từ bộ cài Windows hoặc cách đăng ký thủ công, chạy `codex mcp remove uet_portal` để bỏ mục đăng ký cũ trước khi cài plugin.
+Cần Git, Node.js 22.1 trở lên và Codex CLI hỗ trợ `codex plugin`. Mở PowerShell trên máy chạy Codex. Nếu máy đã đăng ký `uet_portal` bằng bộ cài Windows hoặc `codex mcp add`, chạy `codex mcp remove uet_portal` trước khi cài plugin. [Cài Codex CLI](https://developers.openai.com/codex/cli)
 
 ```powershell
 codex plugin marketplace add lam10122006-arch/uet-portal-mcp --ref main
 codex plugin add uet-portal-mcp@uet-portal
 ```
 
-Mở chat Codex mới và yêu cầu **“Mở trang nhập token UET”**. Mở liên kết `http://127.0.0.1` do công cụ `open_token_setup` trả về, nhập token Canvas và bấm **Lưu và kết nối**. Khi trang báo thành công, quay lại Codex và yêu cầu **“Liệt kê các môn học của tôi trên UET-LMS”**.
+Plugin đi kèm bản chạy MCP. Chạy `codex plugin list` để kiểm tra có `uet-portal-mcp`. Quy trình cài đã được thử với Codex CLI 0.144.4. [Lệnh plugin của Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-plugin)
 
-Trang cài đặt dùng một liên kết tạm thời trên máy đang chạy Codex. Token được xác minh với UET-LMS và lưu bằng Windows DPAPI tại `%LOCALAPPDATA%\UET Portal MCP\uet-portal.token`. Plugin dùng cùng vị trí lưu token với bộ cài Windows.
+### Kết nối tài khoản UET-LMS
 
-Cập nhật plugin từ GitHub bằng lệnh sau. [Lệnh marketplace của Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-plugin-marketplace)
+1. Đăng nhập UET-LMS bằng VNU Mail. Vào **Tài khoản → Cài đặt → Approved Integrations** để lấy token được cấp cho tích hợp. Nếu nút **+ New Access Token** bị khóa, hỏi quản trị UET-LMS về quyền API. [Hướng dẫn token Canvas](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth#manual-token-generation)
+2. Mở chat Codex mới và yêu cầu **“Mở trang nhập token UET”**. Mở liên kết `http://127.0.0.1` do Codex trả về, nhập token rồi bấm **Lưu và kết nối**. Liên kết có hiệu lực 5 phút. Khi hết hạn hoặc cần đổi token, yêu cầu Codex mở lại trang.
+3. Sau khi trang báo đã lưu, quay lại Codex và yêu cầu **“Kiểm tra kết nối UET Portal và liệt kê các môn học của tôi”**.
+
+Token được xác minh với UET-LMS và lưu bằng Windows DPAPI tại `%LOCALAPPDATA%\UET Portal MCP\uet-portal.token`. Plugin và bộ cài Windows dùng chung vị trí này. Thiết lập token trên từng máy bằng tài khoản Windows chạy Codex.
+
+Canvas dành token tạo thủ công cho thử nghiệm bằng tài khoản của chính người dùng. Ứng dụng tích hợp cho nhiều người dùng cần OAuth Canvas và thông tin đăng ký ứng dụng do trường cấp. [Hướng dẫn xác thực Canvas](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth) · [Chính sách API Canvas](https://www.instructure.com/policies/canvas-api-policy)
+
+### Cập nhật plugin
+
+Chạy lệnh sau rồi mở chat Codex mới. [Lệnh marketplace của Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-plugin-marketplace)
 
 ```powershell
 codex plugin marketplace upgrade uet-portal
 ```
 
-## Bộ cài Windows
+## Cài thủ công từ mã nguồn
 
-Cài Node.js 22.1 trở lên và Codex CLI. Bộ cài đã được kiểm tra với Codex CLI 0.144.4.
-
-Nếu tải mã nguồn từ GitHub, chạy `npm ci` và `npm run build` trong thư mục repo để tạo bản chạy.
-
-1. Mở `Connect-UET-Portal.cmd` trong thư mục bộ cài đã giải nén hoặc trong thư mục repo đã build.
-2. Mở UET-LMS, vào **Cài đặt tài khoản → Approved Integrations** và tạo token cho tài khoản của bạn. [Hướng dẫn token Canvas](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth#manual-token-generation)
-3. Dán token vào ô được che trên màn hình **Kết nối UET Portal**, rồi bấm **Lưu và kết nối**. Cửa sổ xác thực với UET-LMS, mã hóa token bằng Windows DPAPI và đăng ký `uet_portal` trong Codex.
-4. Khởi động lại Codex và gõ `/mcp` để kiểm tra server. Thử hỏi “Dùng UET Portal kiểm tra kết nối và liệt kê các môn học của tôi”.
-
-Mỗi người tự chạy bộ cài trên máy mình. Token được lưu theo tài khoản Windows. Bộ cài kết nối trực tiếp đến Canvas UET-LMS qua HTTPS để kiểm tra token và gọi API. Kết quả của các công cụ được trả về chat Codex đang yêu cầu. Khi thay token, mở lại cửa sổ kết nối và nhập token mới.
-
-Canvas dành token tạo thủ công cho thử nghiệm bằng tài khoản của chính người dùng. Ứng dụng tích hợp cho nhiều người dùng cần OAuth Canvas và thông tin đăng ký ứng dụng do trường cấp. [Chính sách và hướng dẫn Canvas](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth)
-
-## Cài đặt
-
-Yêu cầu Node.js 22.1 trở lên. Tại thư mục repo, chạy các lệnh sau để cài thư viện, kiểm thử và tạo bản chạy.
+Tải repo và chạy các lệnh sau trong thư mục repo để cài thư viện, kiểm thử và tạo bản chạy.
 
 ```sh
 npm ci
@@ -48,15 +43,15 @@ npm run build
 
 Bản chạy nằm tại `dist/uet-portal-mcp.cjs`.
 
-## Xác thực qua dòng lệnh
+### Dùng bộ cài Windows
 
-Dùng token Canvas được cấp cho tài khoản UET-LMS. Canvas kiểm tra quyền theo từng môn, bài tập và chủ đề thảo luận. [Xác thực Canvas](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth) · [Chính sách API Canvas](https://www.instructure.com/policies/canvas-api-policy)
+Sau khi build, mở `Connect-UET-Portal.cmd`. Dán token vào ô được che trên cửa sổ **Kết nối UET Portal**, rồi bấm **Lưu và kết nối** để xác thực, lưu token mã hóa và đăng ký `uet_portal` trong Codex. Khởi động lại Codex sau khi bộ cài báo thành công. Trong Codex CLI, dùng `/mcp` để kiểm tra server.
+
+### Cấu hình MCP trực tiếp
 
 Trên Windows, chạy `& '.\set-uet-token.ps1'` trong PowerShell tại thư mục repo. Script kiểm tra token với UET-LMS rồi mã hóa bằng Windows DPAPI và lưu vào `.codex/uet-portal.token`. Dùng cùng một tài khoản Windows để thiết lập token và chạy MCP.
 
-MCP đọc đường dẫn tệp mã hóa từ biến `UET_PORTAL_TOKEN_FILE`. Môi trường khác có thể truyền token bằng `UET_PORTAL_TOKEN` từ kho bí mật của trình chạy.
-
-## Cấu hình Codex
+MCP đọc đường dẫn tệp mã hóa từ `UET_PORTAL_TOKEN_FILE`. Có thể truyền token bằng `UET_PORTAL_TOKEN` từ kho bí mật của trình chạy. Giá trị từ biến này được ưu tiên khi cấu hình đồng thời hai cách.
 
 Thêm cấu hình sau vào `.codex/config.toml` của một thư mục làm việc đã được tin cậy hoặc vào cấu hình người dùng Codex. Thay các đường dẫn mẫu bằng đường dẫn tuyệt đối trên máy. [Hướng dẫn cấu hình MCP](https://developers.openai.com/codex/mcp)
 
