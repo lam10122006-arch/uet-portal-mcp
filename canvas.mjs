@@ -90,12 +90,31 @@ export class CanvasApi {
     return this.#list('/api/v1/courses/' + courseId + '/discussion_topics', {}, limit)
   }
 
+  async discussionEntries(courseId, topicId, { rootEntryId, limit, cursor }) {
+    const path = '/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries' +
+      (rootEntryId === undefined ? '' : '/' + rootEntryId + '/replies')
+    const initial = new URL(path, PORTAL_ORIGIN)
+    initial.searchParams.set('per_page', String(limit))
+    if (cursor !== undefined) initial.searchParams.set('page', cursor)
+    const { data, links } = await this.#get(initial, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
+    if (!Array.isArray(data) || data.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry) || !validId(entry.id))) {
+      throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về danh sách bài thảo luận hợp lệ.')
+    }
+    const next = nextPage(links, initial)
+    const nextCursor = next?.searchParams.get('page') ?? null
+    if (next && (!nextCursor || nextCursor.length > 1024 || nextCursor === cursor)) {
+      throw new CanvasError('INVALID_PAGINATION', 'UET-LMS gửi mã phân trang không hợp lệ hoặc bị lặp.')
+    }
+    // Chỉ trả mã trang; các tham số khác từ Link không được chuyển sang lần gọi sau.
+    return { items: data, has_more: Boolean(next), next_cursor: nextCursor }
+  }
+
   async submitAssignment(courseId, assignmentId, { text, url }) {
     const submissionType = text !== undefined ? 'online_text_entry' : 'online_url'
     const fields = { 'submission[submission_type]': submissionType }
     if (text !== undefined) fields['submission[body]'] = plainTextHtml(text)
     else fields['submission[url]'] = url
-    const data = await this.#post('/api/v1/courses/' + courseId + '/assignments/' + assignmentId + '/submissions', fields)
+    const data = await this.#write('POST', '/api/v1/courses/' + courseId + '/assignments/' + assignmentId + '/submissions', fields)
     const assignmentUrl = PORTAL_ORIGIN + '/courses/' + courseId + '/assignments/' + assignmentId
     return {
       confirmed: true,
@@ -107,8 +126,10 @@ export class CanvasApi {
     }
   }
 
-  async postDiscussionReply(courseId, topicId, message) {
-    const data = await this.#post('/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries', {
+  async postDiscussionReply(courseId, topicId, message, parentEntryId) {
+    const path = '/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries' +
+      (parentEntryId === undefined ? '' : '/' + parentEntryId + '/replies')
+    const data = await this.#write('POST', path, {
       message: plainTextHtml(message),
     })
     return {
@@ -116,34 +137,80 @@ export class CanvasApi {
       course_id: String(courseId),
       topic_id: String(topicId),
       entry_id: String(data.id),
+      ...(parentEntryId === undefined ? {} : { parent_entry_id: String(parentEntryId) }),
       url: PORTAL_ORIGIN + '/courses/' + courseId + '/discussion_topics/' + topicId,
     }
   }
 
-  async #post(path, fields) {
+  async updateDiscussionEntry(courseId, topicId, entryId, message) {
+    const topicPath = '/api/v1/courses/' + courseId + '/discussion_topics/' + topicId
+    const entryListUrl = new URL(topicPath + '/entry_list', PORTAL_ORIGIN)
+    entryListUrl.searchParams.set('ids[]', String(entryId))
     const token = this.#token()
+    const { data } = await this.#get(entryListUrl, token, AbortSignal.timeout(API_TIMEOUT_MS))
+    if (!Array.isArray(data) || data.some((entry) => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
+      throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về thông tin bài thảo luận hợp lệ.')
+    }
+    const entry = data.find((item) => validId(item.id) && String(item.id) === String(entryId))
+    if (!entry || entry.deleted === true) {
+      throw new CanvasError('NOT_FOUND', 'UET-LMS không tìm thấy bài thảo luận còn tồn tại được yêu cầu.')
+    }
+    // Canvas có thể xóa tệp cũ khi PUT chỉ gửi message; yêu cầu sửa trực tiếp để giữ tệp.
+    if (entry.attachment != null || (Array.isArray(entry.attachments) ? entry.attachments.length > 0 : entry.attachments != null)) {
+      throw new CanvasError('ENTRY_HAS_ATTACHMENT', 'Bài thảo luận có tệp đính kèm. Hãy sửa trực tiếp trên UET-LMS để giữ nguyên tệp.')
+    }
+    await this.#write('PUT', topicPath + '/entries/' + entryId, { message: plainTextHtml(message) }, {
+      expectedId: entryId,
+      token,
+    })
+    return {
+      confirmed: true,
+      course_id: String(courseId),
+      topic_id: String(topicId),
+      entry_id: String(entryId),
+      url: PORTAL_ORIGIN + '/courses/' + courseId + '/discussion_topics/' + topicId,
+    }
+  }
+
+  async deleteDiscussionEntry(courseId, topicId, entryId) {
+    await this.#write('DELETE', '/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries/' + entryId)
+    return {
+      confirmed: true,
+      deleted: true,
+      course_id: String(courseId),
+      topic_id: String(topicId),
+      entry_id: String(entryId),
+      url: PORTAL_ORIGIN + '/courses/' + courseId + '/discussion_topics/' + topicId,
+    }
+  }
+
+  async #write(method, path, fields, { expectedId, token = this.#token() } = {}) {
     let response
     try {
       response = await this.fetch(new URL(path, PORTAL_ORIGIN), {
-        method: 'POST',
+        method,
         redirect: 'manual',
         headers: {
           Accept: 'application/json+canvas-string-ids',
           Authorization: 'Bearer ' + token,
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          ...(fields === undefined ? {} : { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }),
         },
-        body: new URLSearchParams(fields).toString(),
+        ...(fields === undefined ? {} : { body: new URLSearchParams(fields).toString() }),
         signal: AbortSignal.timeout(API_TIMEOUT_MS),
       })
     } catch {
       throw unknownWriteOutcome()
     }
 
-    // Sau khi gửi POST, lỗi mạng/chuyển hướng/5xx có thể xảy ra sau khi Canvas đã lưu.
+    // Sau khi gửi thao tác ghi, lỗi mạng/chuyển hướng/5xx có thể xảy ra sau khi Canvas đã lưu.
     if (response.status >= 400 && response.status < 500 && response.status !== 408) {
       throw new CanvasError('WRITE_DENIED', 'UET-LMS từ chối thao tác ghi (HTTP ' + response.status + '). Kiểm tra quyền tài khoản và điều kiện của bài tập hoặc thảo luận.', response.status)
     }
     if (!response.ok) throw unknownWriteOutcome(response.status)
+    if (method === 'DELETE') {
+      if (response.status !== 204) throw unknownWriteOutcome(response.status)
+      return
+    }
 
     let data
     try {
@@ -151,7 +218,9 @@ export class CanvasApi {
     } catch {
       throw unknownWriteOutcome(response.status)
     }
-    if (!validId(data?.id)) throw unknownWriteOutcome(response.status)
+    if (!validId(data?.id) || (expectedId !== undefined && String(data.id) !== String(expectedId))) {
+      throw unknownWriteOutcome(response.status)
+    }
     return data
   }
 

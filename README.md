@@ -1,6 +1,6 @@
 # UET Portal MCP
 
-Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, bài tập và thông báo, nộp bài hoặc đăng phản hồi trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
+Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, bài tập, thông báo và các luồng thảo luận, nộp bài, đăng, sửa hoặc xóa phản hồi trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
 
 ## Cài plugin từ GitHub trên Windows
 
@@ -43,6 +43,14 @@ npm run build
 
 Bản chạy nằm tại `dist/uet-portal-mcp.cjs`.
 
+`npm test` bao gồm kiểm thử E2E qua MCP `stdio` cho toàn bộ công cụ với Canvas giả lập. Trên Windows, E2E còn kiểm tra trang thiết lập token qua loopback và mã hóa DPAPI bằng dữ liệu trong thư mục tạm. `npm run build` tạo bản chạy và gói plugin. Để kiểm thử gói trên Windows, đặt `UET_MCP_TEST_SERVER` trỏ tới tệp vừa build.
+
+```powershell
+$env:UET_MCP_TEST_SERVER = (Resolve-Path '.\dist\uet-portal-mcp.cjs').Path
+npm test
+Remove-Item Env:UET_MCP_TEST_SERVER
+```
+
 ### Dùng bộ cài Windows
 
 Sau khi build, mở `Connect-UET-Portal.cmd`. Dán token vào ô được che trên cửa sổ **Kết nối UET Portal**, rồi bấm **Lưu và kết nối** để xác thực, lưu token mã hóa và đăng ký `uet_portal` trong Codex. Khởi động lại Codex sau khi bộ cài báo thành công. Trong Codex CLI, dùng `/mcp` để kiểm tra server.
@@ -70,6 +78,12 @@ approval_mode = 'prompt'
 
 [mcp_servers.uet_portal.tools.post_discussion_reply]
 approval_mode = 'prompt'
+
+[mcp_servers.uet_portal.tools.update_discussion_entry]
+approval_mode = 'prompt'
+
+[mcp_servers.uet_portal.tools.delete_discussion_entry]
+approval_mode = 'prompt'
 ```
 
 Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê các môn học của tôi trên UET-LMS”.
@@ -84,9 +98,14 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
 | `list_discussions` | Tiêu đề, ID và liên kết các chủ đề thảo luận theo `course_id`. |
+| `list_discussion_entries` | Đọc một trang bài cấp đầu theo `course_id` và `topic_id`. Truyền `root_entry_id` để đọc các cấp phản hồi dưới bài đó. Nhận `limit` mặc định 25, tối đa 50. Mỗi mục có `parent_entry_id` để xác định bài được trả lời. |
 | `submit_assignment` | Nộp bài theo `course_id` và `assignment_id`, nhận văn bản hoặc liên kết tùy bài tập. |
-| `post_discussion_reply` | Đăng phản hồi văn bản vào chủ đề theo `course_id` và `topic_id`. |
+| `post_discussion_reply` | Đăng phản hồi văn bản vào chủ đề theo `course_id` và `topic_id`. Truyền thêm `parent_entry_id` để trả lời một bài viết hoặc phản hồi cụ thể. |
+| `update_discussion_entry` | Sửa nội dung văn bản thuần bằng `message` của mục có `entry_id` trong `course_id`, `topic_id`. |
+| `delete_discussion_entry` | Xóa mục có `entry_id` trong `course_id`, `topic_id`. |
 
-Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. Các công cụ liệt kê nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn.
+Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. Các công cụ liệt kê ngoài `list_discussion_entries` nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn. Để đọc trang thảo luận tiếp theo, truyền `next_cursor` vào `cursor` và giữ nguyên các tham số còn lại.
 
-Codex được cấu hình hỏi xác nhận trước hai thao tác ghi. Dùng chế độ có phê duyệt và kiểm tra môn, đích, nội dung trong lời nhắc trước khi đồng ý. UET-LMS áp dụng quyền của tài khoản và các hình thức nộp bài mà giảng viên đã cho phép. [API nộp bài](https://developerdocs.instructure.com/services/canvas/resources/submissions#method.submissions.create) · [API phản hồi thảo luận](https://developerdocs.instructure.com/services/canvas/resources/discussion_topics#method.discussion_topics_api.add_entry)
+Codex hỏi phê duyệt riêng trước mỗi lần nộp bài, đăng, sửa hoặc xóa bài thảo luận. Hãy kiểm tra môn học, mục cần thao tác và toàn bộ nội dung sẽ gửi. Lệnh xóa cần xác nhận rõ bài sẽ bị xóa.
+
+Canvas áp dụng quyền của tài khoản và có thể yêu cầu đăng bài đầu tiên trước khi cho đọc phản hồi. Hãy sửa bài có tệp đính kèm trên UET-LMS để giữ tệp vì API sửa nội dung có thể gỡ tệp cũ. UET-LMS cũng áp dụng các hình thức nộp bài mà giảng viên đã cho phép. [API nộp bài](https://developerdocs.instructure.com/services/canvas/resources/submissions#method.submissions.create) · [API thảo luận](https://developerdocs.instructure.com/services/canvas/resources/discussion_topics)
