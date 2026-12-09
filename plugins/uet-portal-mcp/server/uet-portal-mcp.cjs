@@ -23225,7 +23225,7 @@ var CanvasApi = class {
     return this.#list("/api/v1/courses", filters, limit2);
   }
   assignments(courseId2, limit2) {
-    return this.#list("/api/v1/courses/" + courseId2 + "/assignments", {}, limit2);
+    return this.#list("/api/v1/courses/" + courseId2 + "/assignments", { "include[]": "submission" }, limit2);
   }
   discussions(courseId2, limit2) {
     return this.#list("/api/v1/courses/" + courseId2 + "/discussion_topics", {}, limit2);
@@ -23681,21 +23681,26 @@ function createServer2() {
       has_more
     };
   });
-  registerTool("list_assignments", "Li\u1EC7t k\xEA b\xE0i t\u1EADp v\xE0 h\u1EA1n n\u1ED9p c\u1EE7a m\u1ED9t m\xF4n h\u1ECDc UET-LMS.", strictObject({
+  registerTool("list_assignments", "Li\u1EC7t k\xEA b\xE0i t\u1EADp, h\u1EA1n n\u1ED9p v\xE0 \u0111i\u1EC3m \u0111\xE3 c\xF4ng b\u1ED1 c\u1EE7a t\xE0i kho\u1EA3n \u0111ang k\u1EBFt n\u1ED1i. \u0110i\u1EC3m ch\u01B0a hi\u1EC3n th\u1ECB \u0111\u01B0\u1EE3c tr\u1EA3 v\u1EC1 null.", strictObject({
     course_id: courseId,
     limit
   }), async ({ course_id, limit: limit2 }) => {
     const { items, has_more } = await api.assignments(course_id, limit2);
     return {
-      items: items.map((assignment) => ({
-        id: String(assignment.id),
-        name: assignment.name,
-        due_at: assignment.due_at,
-        unlock_at: assignment.unlock_at,
-        lock_at: assignment.lock_at,
-        points_possible: assignment.points_possible,
-        url: PORTAL_ORIGIN + "/courses/" + course_id + "/assignments/" + assignment.id
-      })),
+      items: items.map((assignment) => {
+        const postedSubmission = assignment.submission?.posted_at ? assignment.submission : null;
+        return {
+          id: String(assignment.id),
+          name: assignment.name,
+          due_at: assignment.due_at,
+          unlock_at: assignment.unlock_at,
+          lock_at: assignment.lock_at,
+          points_possible: assignment.points_possible,
+          score: postedSubmission?.score ?? null,
+          grade: postedSubmission?.grade ?? null,
+          url: PORTAL_ORIGIN + "/courses/" + course_id + "/assignments/" + assignment.id
+        };
+      }),
       has_more
     };
   });

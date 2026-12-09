@@ -26,8 +26,25 @@ globalThis.fetch = async (url, options) => {
       return Response.json({ id: '42', name: 'Tài khoản kiểm thử', primary_email: 'private@example.invalid' })
     case '/api/v1/courses':
       return Response.json([{ id: '9007199254740993', name: 'Cấu trúc dữ liệu', course_code: 'INT2203' }])
-    case '/api/v1/courses/9007199254740993/assignments':
-      return Response.json([{ id: '8', name: 'Bài số 1', due_at: '2026-12-11T16:59:00Z' }])
+    case '/api/v1/courses/9007199254740993/assignments': {
+      const assignments = [
+        {
+          id: '8', name: 'Bài số 1', due_at: '2026-12-11T16:59:00Z', points_possible: 10,
+          submission: { score: 8.5, grade: '8.5', posted_at: '2026-12-12T09:00:00Z', body: 'Nội dung riêng tư' },
+        },
+        {
+          id: '11', name: 'Bài số 2', points_possible: 20,
+          submission: { score: 0, grade: '0', posted_at: '2026-12-12T09:00:00Z' },
+        },
+        { id: '12', name: 'Bài số 3', points_possible: 10 },
+        {
+          id: '13', name: 'Bài số 4', points_possible: 10,
+          submission: { score: 9, grade: '9', posted_at: null },
+        },
+      ]
+      const includeSubmission = url.searchParams.getAll('include[]').includes('submission')
+      return Response.json(includeSubmission ? assignments : assignments.map(({ submission, ...assignment }) => assignment))
+    }
     case '/api/v1/courses/9007199254740993/discussion_topics':
       return Response.json([{ id: '9', title: 'Trao đổi tuần 1', message: 'Không cần trả lại' }])
     case '/api/v1/announcements': {

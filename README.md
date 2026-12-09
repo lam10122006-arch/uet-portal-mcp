@@ -81,7 +81,7 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `check_connection` | Trạng thái xác thực và tên tài khoản. |
 | `open_token_setup` | Liên kết mở trang nhập token cục bộ trên Windows. |
 | `list_courses` | ID, mã, tên và thời gian môn học. Có thể lọc theo `enrollment_state`. |
-| `list_assignments` | Tên bài tập, hạn nộp và liên kết Canvas theo `course_id`. |
+| `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
 | `list_discussions` | Tiêu đề, ID và liên kết các chủ đề thảo luận theo `course_id`. |
 | `submit_assignment` | Nộp bài theo `course_id` và `assignment_id`, nhận văn bản hoặc liên kết tùy bài tập. |
