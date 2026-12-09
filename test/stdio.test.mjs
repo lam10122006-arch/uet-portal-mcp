@@ -25,6 +25,7 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'delete_discussion_entry',
       'list_announcements',
       'list_assignments',
+      'list_course_members',
       'list_courses',
       'list_discussion_entries',
       'list_discussions',
@@ -310,6 +311,72 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       name: 'list_assignments', arguments: { course_id: '../accounts' },
     })
     assert.equal(invalid.isError, true)
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_course_members qua stdio giới hạn dữ liệu, bộ lọc và phân trang', async () => {
+  const client = new Client({ name: 'uet-portal-members-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', fixtureUrl, serverPath],
+    env: { UET_PORTAL_TOKEN: 'test-token' },
+  })
+  const course_id = '9007199254740993'
+  const callMembers = (arguments_) => client.callTool({ name: 'list_course_members', arguments: arguments_ })
+  try {
+    await client.connect(transport)
+    const defaults = await callMembers({ course_id })
+    assert.deepEqual(defaults.structuredContent, {
+      course_id,
+      items: [
+        { id: '9007199254740997', name: 'Nguyễn Ánh 😀', roles: ['Giảng viên', 'TaEnrollment'] },
+        { id: '502', name: 'Bạn học', roles: ['StudentEnrollment'] },
+        { id: '503', name: 'Quan sát viên', roles: [] },
+      ],
+      has_more: false, next_cursor: null,
+    })
+    assert.doesNotMatch(JSON.stringify(defaults), /private@example|SIS-PRIVATE|private-grades|avatar_url|enrollments/)
+
+    const filters = { course_id, role: 'teacher', query: '  Nguyễn Ánh 😀  ', limit: 1 }
+    const first = await callMembers(filters)
+    assert.deepEqual(first.structuredContent, {
+      course_id, items: [{ id: '9007199254740997', name: 'Nguyễn Ánh 😀', roles: ['Giảng viên'] }],
+      has_more: true, next_cursor: 'opaque/two',
+    })
+    const second = await callMembers({ ...filters, cursor: first.structuredContent.next_cursor })
+    assert.deepEqual(second.structuredContent, {
+      course_id, items: [], has_more: false, next_cursor: null,
+    })
+    for (const role of ['student', 'ta', 'observer', 'designer']) {
+      const filtered = await callMembers({ course_id: 321, role, limit: 50 })
+      assert.deepEqual(filtered.structuredContent, {
+        course_id: '321', items: [], has_more: false, next_cursor: null,
+      })
+    }
+
+    for (const arguments_ of [
+      {}, { course_id: '../9' }, { course_id: '0' }, { course_id, extra: true },
+      { course_id, role: 'TeacherEnrollment' }, { course_id, query: '   ' },
+      { course_id, query: 'x'.repeat(121) }, { course_id, limit: 0 },
+      { course_id, limit: 51 }, { course_id, limit: 1.5 },
+      { course_id, cursor: '' }, { course_id, cursor: 'x'.repeat(1025) },
+    ]) {
+      const invalid = await callMembers(arguments_)
+      assert.equal(invalid.isError, true)
+      assert.match(invalid.content[0].text, /Input validation error/)
+    }
+    for (const [id, code, http_status] of [
+      ['7403', 'FORBIDDEN', 403], ['7711', 'INVALID_RESPONSE'], ['7712', 'INVALID_RESPONSE'],
+      ['7713', 'INVALID_PAGINATION'], ['7714', 'INVALID_PAGINATION'],
+    ]) {
+      const failed = await callMembers({ course_id: id })
+      assert.equal(failed.isError, true, id)
+      const failure = JSON.parse(failed.content[0].text)
+      assert.equal(failure.code, code, id)
+      if (http_status) assert.equal(failure.http_status, http_status)
+    }
   } finally {
     await client.close()
   }
