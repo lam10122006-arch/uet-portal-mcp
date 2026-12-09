@@ -86,6 +86,75 @@ export class CanvasApi {
     return this.#list('/api/v1/courses/' + courseId + '/assignments', {}, limit)
   }
 
+  discussions(courseId, limit) {
+    return this.#list('/api/v1/courses/' + courseId + '/discussion_topics', {}, limit)
+  }
+
+  async submitAssignment(courseId, assignmentId, { text, url }) {
+    const submissionType = text !== undefined ? 'online_text_entry' : 'online_url'
+    const fields = { 'submission[submission_type]': submissionType }
+    if (text !== undefined) fields['submission[body]'] = plainTextHtml(text)
+    else fields['submission[url]'] = url
+    const data = await this.#post('/api/v1/courses/' + courseId + '/assignments/' + assignmentId + '/submissions', fields)
+    const assignmentUrl = PORTAL_ORIGIN + '/courses/' + courseId + '/assignments/' + assignmentId
+    return {
+      confirmed: true,
+      course_id: String(courseId),
+      assignment_id: String(assignmentId),
+      submission_id: String(data.id),
+      submission_type: submissionType,
+      url: validId(data.user_id) ? assignmentUrl + '/submissions/' + data.user_id : assignmentUrl,
+    }
+  }
+
+  async postDiscussionReply(courseId, topicId, message) {
+    const data = await this.#post('/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries', {
+      message: plainTextHtml(message),
+    })
+    return {
+      confirmed: true,
+      course_id: String(courseId),
+      topic_id: String(topicId),
+      entry_id: String(data.id),
+      url: PORTAL_ORIGIN + '/courses/' + courseId + '/discussion_topics/' + topicId,
+    }
+  }
+
+  async #post(path, fields) {
+    const token = this.#token()
+    let response
+    try {
+      response = await this.fetch(new URL(path, PORTAL_ORIGIN), {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          Accept: 'application/json+canvas-string-ids',
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        },
+        body: new URLSearchParams(fields).toString(),
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      })
+    } catch {
+      throw unknownWriteOutcome()
+    }
+
+    // Sau khi gửi POST, lỗi mạng/chuyển hướng/5xx có thể xảy ra sau khi Canvas đã lưu.
+    if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+      throw new CanvasError('WRITE_DENIED', 'UET-LMS từ chối thao tác ghi (HTTP ' + response.status + '). Kiểm tra quyền tài khoản và điều kiện của bài tập hoặc thảo luận.', response.status)
+    }
+    if (!response.ok) throw unknownWriteOutcome(response.status)
+
+    let data
+    try {
+      data = await response.json()
+    } catch {
+      throw unknownWriteOutcome(response.status)
+    }
+    if (!validId(data?.id)) throw unknownWriteOutcome(response.status)
+    return data
+  }
+
   announcements(courseId, days, limit) {
     const end = new Date()
     const start = new Date(end.getTime() - days * 86_400_000)
@@ -123,6 +192,20 @@ export class CanvasApi {
 
     return { items, has_more: Boolean(next) }
   }
+}
+
+function validId(value) {
+  return (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)) ||
+    (Number.isSafeInteger(value) && value > 0)
+}
+
+function plainTextHtml(text) {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;').replace(/\r\n|\r|\n/g, '<br>\n')
+}
+
+function unknownWriteOutcome(status) {
+  return new CanvasError('WRITE_OUTCOME_UNKNOWN', 'Chưa xác nhận được kết quả ghi. Thao tác có thể đã được lưu; kiểm tra trực tiếp trên UET-LMS trước khi xin phép gửi lại. Không tự thử lại.', status)
 }
 
 function nextPage(links, initial) {

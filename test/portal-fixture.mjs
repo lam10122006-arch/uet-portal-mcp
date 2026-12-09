@@ -2,8 +2,24 @@ import assert from 'node:assert/strict'
 
 globalThis.fetch = async (url, options) => {
   assert.equal(url.origin, 'https://portal.uet.vnu.edu.vn')
-  assert.equal(options.method, 'GET')
+  assert.equal(options.redirect, 'manual')
   assert.equal(options.headers.Authorization, 'Bearer test-token')
+
+  if (options.method === 'POST') {
+    assert.equal(options.headers['Content-Type'], 'application/x-www-form-urlencoded;charset=UTF-8')
+    const body = new URLSearchParams(options.body)
+    if (url.pathname === '/api/v1/courses/9007199254740993/assignments/8/submissions') {
+      assert.equal(body.get('submission[submission_type]'), 'online_text_entry')
+      assert.equal(body.get('submission[body]'), '&lt;b&gt;Bài làm&lt;/b&gt;')
+      return Response.json({ id: '80', user_id: '42', body: 'Không trả lại nội dung riêng tư' })
+    }
+    if (url.pathname === '/api/v1/courses/9007199254740993/discussion_topics/9/entries') {
+      assert.deepEqual([...body], [['message', 'Ý kiến &amp; góp ý']])
+      return Response.json({ id: '90', message: 'Không trả lại nội dung riêng tư' })
+    }
+    assert.fail(`Endpoint ghi không có trong dữ liệu kiểm thử: ${url.pathname}`)
+  }
+  assert.equal(options.method, 'GET')
 
   switch (url.pathname) {
     case '/api/v1/users/self/profile':
@@ -12,6 +28,8 @@ globalThis.fetch = async (url, options) => {
       return Response.json([{ id: '9007199254740993', name: 'Cấu trúc dữ liệu', course_code: 'INT2203' }])
     case '/api/v1/courses/9007199254740993/assignments':
       return Response.json([{ id: '8', name: 'Bài số 1', due_at: '2026-12-11T16:59:00Z' }])
+    case '/api/v1/courses/9007199254740993/discussion_topics':
+      return Response.json([{ id: '9', title: 'Trao đổi tuần 1', message: 'Không cần trả lại' }])
     case '/api/v1/announcements': {
       assert.equal(url.searchParams.get('context_codes[]'), 'course_9007199254740993')
       const duration = Date.parse(url.searchParams.get('end_date')) - Date.parse(url.searchParams.get('start_date'))
