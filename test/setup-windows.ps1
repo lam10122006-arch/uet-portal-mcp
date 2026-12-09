@@ -85,10 +85,10 @@ try {
     Assert-True (-not $config.Contains('old.invalid') -and -not $config.Contains('OLD_TOKEN')) 'Chưa thay transport HTTP cũ.'
     Assert-True (-not $config.Contains('test-token')) 'Config chứa token.'
     Assert-True ($config.Contains('UET_PORTAL_TOKEN_FILE') -and $config.Contains('uet-portal-mcp.cjs')) 'Thiếu cấu hình stdio/token file.'
-    foreach ($tool in @('submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry')) {
+    foreach ($tool in @('submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry', 'send_inbox_message')) {
         Assert-True ([regex]::IsMatch($config, '(?m)^\[mcp_servers\.uet_portal\.tools\.' + [regex]::Escape($tool) + '\]\r?\napproval_mode = "prompt"\r?$')) "Thao tác $tool chưa yêu cầu phê duyệt riêng."
     }
-    Assert-True (([regex]::Matches($config, 'approval_mode = "prompt"')).Count -eq 4) 'Thao tác ghi chưa yêu cầu phê duyệt.'
+    Assert-True (([regex]::Matches($config, 'approval_mode = "prompt"')).Count -eq 5) 'Cấu hình phải yêu cầu phê duyệt đúng năm thao tác ghi.'
     foreach ($name in @('uet-portal-mcp.cjs', 'uet-portal.token', 'Connect-UET-Portal.cmd', 'connect-uet-portal.ps1', 'set-uet-token.ps1')) { Assert-True (Test-Path (Join-Path $installRoot $name)) "Thiếu tệp cài: $name" }
     $distRoot = Join-Path $bundleRoot 'dist'
     [void] [IO.Directory]::CreateDirectory($distRoot)

@@ -77,6 +77,7 @@ function Register-UetPortalCodex {
                 post_discussion_reply = @{ approval_mode = 'prompt' }
                 update_discussion_entry = @{ approval_mode = 'prompt' }
                 delete_discussion_entry = @{ approval_mode = 'prompt' }
+                send_inbox_message = @{ approval_mode = 'prompt' }
             }
         }
         # Giao dịch chỉ thay server UET, kể cả khi cấu hình trước đó dùng HTTP.

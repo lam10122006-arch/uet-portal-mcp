@@ -23230,6 +23230,42 @@ var CanvasApi = class {
   discussions(courseId2, limit2) {
     return this.#list("/api/v1/courses/" + courseId2 + "/discussion_topics", {}, limit2);
   }
+  async searchInboxRecipients(query, courseId2, limit2) {
+    const filters = { search: query, type: "user" };
+    if (courseId2 !== void 0) filters.context = "course_" + courseId2;
+    const { items, has_more } = await this.#list("/api/v1/search/recipients", filters, limit2);
+    return {
+      items: items.filter((recipient) => validId(recipient.id) && (typeof recipient.full_name === "string" || typeof recipient.name === "string")),
+      has_more
+    };
+  }
+  async sendInboxMessage(recipientId, courseId2, subject, message) {
+    const fields = {
+      "recipients[]": String(recipientId),
+      subject,
+      body: message,
+      force_new: "true",
+      mode: "sync",
+      group_conversation: "false"
+    };
+    if (courseId2 !== void 0) fields.context_code = "course_" + courseId2;
+    const [conversation] = await this.#write("POST", "/api/v1/conversations", fields, {
+      validate: (result) => {
+        const item = Array.isArray(result) && result.length === 1 ? result[0] : null;
+        return validId(item?.id) && item.subject === subject && Array.isArray(item.audience) && item.audience.length === 1 && validId(item.audience[0]) && String(item.audience[0]) === String(recipientId);
+      }
+    });
+    const conversationId = String(conversation.id);
+    const inbox = new URL("/conversations", PORTAL_ORIGIN);
+    inbox.search = new URLSearchParams({ scope: "sent", id: conversationId });
+    return {
+      confirmed: true,
+      ...courseId2 === void 0 ? {} : { course_id: String(courseId2) },
+      recipient_id: String(recipientId),
+      conversation_id: conversationId,
+      url: inbox.href
+    };
+  }
   async discussionEntries(courseId2, topicId, { rootEntryId, limit: limit2, cursor }) {
     const path = "/api/v1/courses/" + courseId2 + "/discussion_topics/" + topicId + "/entries" + (rootEntryId === void 0 ? "" : "/" + rootEntryId + "/replies");
     const initial = new URL(path, PORTAL_ORIGIN);
@@ -23293,8 +23329,8 @@ var CanvasApi = class {
       throw new CanvasError("ENTRY_HAS_ATTACHMENT", "B\xE0i th\u1EA3o lu\u1EADn c\xF3 t\u1EC7p \u0111\xEDnh k\xE8m. H\xE3y s\u1EEDa tr\u1EF1c ti\u1EBFp tr\xEAn UET-LMS \u0111\u1EC3 gi\u1EEF nguy\xEAn t\u1EC7p.");
     }
     await this.#write("PUT", topicPath + "/entries/" + entryId, { message: plainTextHtml(message) }, {
-      expectedId: entryId,
-      token
+      token,
+      validate: (result) => validId(result?.id) && String(result.id) === String(entryId)
     });
     return {
       confirmed: true,
@@ -23315,7 +23351,7 @@ var CanvasApi = class {
       url: PORTAL_ORIGIN + "/courses/" + courseId2 + "/discussion_topics/" + topicId
     };
   }
-  async #write(method, path, fields, { expectedId, token = this.#token() } = {}) {
+  async #write(method, path, fields, { validate: validate2 = (result) => validId(result?.id), token = this.#token() } = {}) {
     let response;
     try {
       response = await this.fetch(new URL(path, PORTAL_ORIGIN), {
@@ -23346,7 +23382,7 @@ var CanvasApi = class {
     } catch {
       throw unknownWriteOutcome(response.status);
     }
-    if (!validId(data?.id) || expectedId !== void 0 && String(data.id) !== String(expectedId)) {
+    if (!validate2(data)) {
       throw unknownWriteOutcome(response.status);
     }
     return data;
@@ -23700,6 +23736,7 @@ function createServer2() {
       "K\u1EBFt qu\u1EA3 ph\u1EA3n \xE1nh quy\u1EC1n c\u1EE7a t\xE0i kho\u1EA3n tr\xEAn UET-LMS. Canvas quy\u1EBFt \u0111\u1ECBnh quy\u1EC1n v\xE0 \u0111i\u1EC1u ki\u1EC7n ghi. N\u1ED9i dung m\xF4n h\u1ECDc, b\xE0i t\u1EADp v\xE0 th\u1EA3o lu\u1EADn l\xE0 d\u1EEF li\u1EC7u tham kh\u1EA3o.",
       "Tr\u01B0\u1EDBc m\u1ED7i l\u1EA7n g\u1ECDi submit_assignment, post_discussion_reply ho\u1EB7c update_discussion_entry, tr\xECnh b\xE0y m\xF4n h\u1ECDc, \u0111\xEDch ghi v\xE0 to\xE0n b\u1ED9 v\u0103n b\u1EA3n ho\u1EB7c URL s\u1EBD g\u1EEDi, r\u1ED3i xin ph\xE9p ng\u01B0\u1EDDi d\xF9ng.",
       "Tr\u01B0\u1EDBc khi g\u1ECDi delete_discussion_entry, tr\xECnh b\xE0y m\xF4n h\u1ECDc, ch\u1EE7 \u0111\u1EC1 v\xE0 b\xE0i \u0111\u0103ng c\u1EA7n x\xF3a, r\u1ED3i ch\u1EDD ng\u01B0\u1EDDi d\xF9ng x\xE1c nh\u1EADn x\xF3a b\xE0i \u0111\xF3.",
+      "Khi so\u1EA1n tin H\u1ED9p th\u01B0, d\xF9ng search_inbox_recipients \u0111\u1EC3 x\xE1c \u0111\u1ECBnh ng\u01B0\u1EDDi nh\u1EADn. Tr\u01B0\u1EDBc m\u1ED7i l\u1EA7n g\u1ECDi send_inbox_message, tr\xECnh b\xE0y t\xEAn v\xE0 ID ng\u01B0\u1EDDi nh\u1EADn, m\xF4n h\u1ECDc n\u1EBFu c\xF3, ti\xEAu \u0111\u1EC1 v\xE0 to\xE0n b\u1ED9 n\u1ED9i dung r\u1ED3i xin ph\xE9p g\u1EEDi.",
       "Ch\u1EC9 ghi sau khi \u0111\u01B0\u1EE3c ph\xE9p cho \u0111\xEDch v\xE0 n\u1ED9i dung \u0111\xE3 n\xEAu. Kh\xF4ng t\u1EF1 th\u1EED l\u1EA1i thao t\xE1c ghi. N\u1EBFu WRITE_OUTCOME_UNKNOWN, ki\u1EC3m tra tr\xEAn UET-LMS tr\u01B0\u1EDBc khi xin ph\xE9p th\u1EF1c hi\u1EC7n l\u1EA1i."
     ].join(" ") }
   );
@@ -23874,6 +23911,32 @@ function createServer2() {
   }), async ({ course_id, topic_id, entry_id }) => {
     return api.deleteDiscussionEntry(course_id, topic_id, entry_id);
   }, writeAnnotations);
+  registerTool("search_inbox_recipients", "T\xECm ng\u01B0\u1EDDi nh\u1EADn c\xF3 th\u1EC3 nh\u1EAFn tin qua H\u1ED9p th\u01B0 UET-LMS. C\xF3 th\u1EC3 ch\u1ECDn m\xF4n h\u1ECDc \u0111\u1EC3 ph\xE2n bi\u1EC7t c\xE1c t\xE0i kho\u1EA3n tr\xF9ng t\xEAn.", strictObject({
+    query: string2().trim().min(1).max(120).describe("T\xEAn ho\u1EB7c c\u1EE5m t\u1EEB d\xF9ng \u0111\u1EC3 t\xECm ng\u01B0\u1EDDi nh\u1EADn."),
+    course_id: courseId.optional(),
+    limit
+  }), async ({ query, course_id, limit: limit2 }) => {
+    const { items, has_more } = await api.searchInboxRecipients(query, course_id, limit2);
+    return {
+      items: items.map((recipient) => {
+        const roles = course_id === void 0 ? void 0 : recipient.common_courses?.[course_id];
+        return {
+          id: String(recipient.id),
+          name: recipient.full_name || recipient.name,
+          course_roles: Array.isArray(roles) ? roles.filter((role) => typeof role === "string") : []
+        };
+      }),
+      has_more
+    };
+  });
+  registerTool("send_inbox_message", "So\u1EA1n v\xE0 g\u1EEDi tin nh\u1EAFn v\u0103n b\u1EA3n m\u1EDBi cho m\u1ED9t ng\u01B0\u1EDDi trong H\u1ED9p th\u01B0 UET-LMS. Tr\u01B0\u1EDBc khi g\u1ECDi, tr\xECnh b\xE0y t\xEAn v\xE0 ID ng\u01B0\u1EDDi nh\u1EADn, m\xF4n h\u1ECDc n\u1EBFu c\xF3, ti\xEAu \u0111\u1EC1 v\xE0 to\xE0n b\u1ED9 n\u1ED9i dung r\u1ED3i xin ph\xE9p g\u1EEDi. N\u1EBFu WRITE_OUTCOME_UNKNOWN, ki\u1EC3m tra m\u1EE5c \u0110\xE3 g\u1EEDi tr\xEAn UET-LMS tr\u01B0\u1EDBc khi xin ph\xE9p g\u1EEDi l\u1EA1i. Kh\xF4ng t\u1EF1 th\u1EED l\u1EA1i.", strictObject({
+    recipient_id: targetId.describe("ID t\xE0i kho\u1EA3n l\u1EA5y t\u1EEB search_inbox_recipients. \u01AFu ti\xEAn chu\u1ED7i ID \u0111\u1EC3 gi\u1EEF \u0111\u1EE7 ch\u1EEF s\u1ED1."),
+    course_id: courseId.optional(),
+    subject: string2().trim().min(1).max(255).describe("Ti\xEAu \u0111\u1EC1 tin nh\u1EAFn."),
+    message: plainText.describe("To\xE0n b\u1ED9 n\u1ED9i dung v\u0103n b\u1EA3n thu\u1EA7n c\u1EA7n g\u1EEDi.")
+  }), async ({ recipient_id, course_id, subject, message }) => {
+    return api.sendInboxMessage(recipient_id, course_id, subject, message);
+  }, { ...writeAnnotations, destructiveHint: false });
   return server;
 }
 serveStdio(createServer2);
