@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "UET Portal",
     "shortDescription": "Tra cứu môn học, bài tập và thông báo UET",
-    "longDescription": "Kết nối UET Portal bằng MCP chạy trên máy cá nhân. Sau khi cài, chọn Thiết lập (Setup) để dán token vào biểu mẫu cục bộ trên Windows. Biểu mẫu lưu token bằng Windows DPAPI. Cần Node.js 22.1 trở lên.",
+    "longDescription": "Kết nối UET Portal bằng MCP chạy trên máy cá nhân. Gói Windows đi kèm Node.js. Sau khi cài, chọn Thiết lập (Setup) để dán token vào biểu mẫu cục bộ. Biểu mẫu lưu token bằng Windows DPAPI.",
     "developerName": "lam10122006-arch",
     "category": "Productivity",
     "websiteURL": "https://github.com/lam10122006-arch/uet-portal-mcp",
