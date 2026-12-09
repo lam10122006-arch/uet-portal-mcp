@@ -1,0 +1,63 @@
+﻿$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+function Test-RuntimeHash($Path, $Sha256) {
+    return [IO.File]::Exists($Path) -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Sha256
+}
+
+try {
+    # Codex có thể lọc các biến môi trường báo kiến trúc trước khi khởi chạy MCP.
+    $arch = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()) {
+        'X64' { 'x64' }
+        'Arm64' { 'arm64' }
+        default { throw 'Gói UET Portal yêu cầu Windows x64 hoặc ARM64.' }
+    }
+
+    $runtimeRoot = Join-Path $PSScriptRoot 'runtime'
+    $runtime = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $runtimeRoot 'runtime.json') | ConvertFrom-Json
+    $version = [string]$runtime.version
+    $sha256 = [string]$runtime.sha256.$arch
+    if ($version -notmatch '^v\d+\.\d+\.\d+$' -or $sha256 -notmatch '^[0-9a-f]{64}$') {
+        throw 'Thông tin bản Node.js đi kèm không hợp lệ.'
+    }
+
+    $dataRoot = $env:LOCALAPPDATA
+    if (-not $dataRoot) { $dataRoot = [Environment]::GetFolderPath('LocalApplicationData') }
+    $cache = Join-Path $dataRoot "UET Portal MCP/runtime/$version-win-$arch"
+    $node = Join-Path $cache 'node.exe'
+    if (-not (Test-RuntimeHash $node $sha256)) {
+        [void][IO.Directory]::CreateDirectory($cache)
+        $staged = Join-Path $cache ('.node-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $runtimeRoot "node-$version-win-$arch.zip"))
+            try {
+                $nodeEntry = $zip.GetEntry('node.exe')
+                if ($null -eq $nodeEntry) { throw 'Thiếu node.exe trong gói UET Portal.' }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($nodeEntry, $staged, $false)
+            } finally {
+                $zip.Dispose()
+            }
+            if (-not (Test-RuntimeHash $staged $sha256)) { throw 'Mã kiểm tra Node.js đi kèm không khớp.' }
+
+            # Chỉ công bố tệp đã xác minh để các phiên Codex có thể khởi tạo đồng thời.
+            try {
+                if ([IO.File]::Exists($node)) {
+                    [IO.File]::Replace($staged, $node, [System.Management.Automation.Language.NullString]::Value)
+                } else {
+                    [IO.File]::Move($staged, $node)
+                }
+            } catch [IO.IOException] {
+                if (-not (Test-RuntimeHash $node $sha256)) { throw }
+            }
+        } finally {
+            if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) }
+        }
+    }
+
+    & $node (Join-Path $PSScriptRoot 'uet-portal-mcp.cjs')
+    exit $LASTEXITCODE
+} catch {
+    [Console]::Error.WriteLine('Không khởi chạy được UET Portal MCP. ' + $_.Exception.Message)
+    exit 1
+}

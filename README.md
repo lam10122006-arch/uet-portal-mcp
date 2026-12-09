@@ -4,13 +4,15 @@ Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể x
 
 ## Cài plugin từ GitHub trên Windows
 
-Cần **Codex desktop**, **Git** và **Node.js 22.1 trở lên** trên máy Windows. Plugin chạy MCP cục bộ trên máy của bạn.
+Cần **Codex desktop** và **Git** trên Windows x64 hoặc ARM64. Gói Marketplace đi kèm Node.js để chạy MCP cục bộ ngay cả khi máy chưa cài Node.js.
 
 1. [Tải UET Portal từ GitHub](https://github.com/lam10122006-arch/uet-portal-mcp/archive/refs/heads/main.zip), giải nén rồi chạy **`Install-UET-Portal.cmd`** ở thư mục gốc.
 2. Bộ mở cài đặt chỉ thêm marketplace GitHub `uet-portal` rồi mở thẻ **UET Portal** trong **Plugins** của Codex. Bấm **Cài (Install)**, sau đó **Thiết lập (Setup)**. Codex dùng [kỹ năng thiết lập đi kèm plugin](https://developers.openai.com/plugins/build/plugins#add-an-onboarding-skill) để mở bước nhập token.
 3. Làm theo mục **Kết nối tài khoản UET-LMS** bên dưới để dán token vào biểu mẫu trên máy.
 
 Nếu marketplace đã được đăng ký, tìm **UET Portal** trong **Plugins**. Để mở thẳng thẻ cài từ Windows, nhấn **Win + R**, dán `codex://plugins/install/uet-portal-mcp?marketplace=uet-portal` rồi nhấn **Enter**.
+
+Lần đầu khởi chạy, plugin giải nén Node.js đi kèm vào `%LOCALAPPDATA%\UET Portal MCP\runtime` và kiểm tra SHA-256 của tệp thực thi. Các lần sau dùng bản đã giải nén. [Bản phát hành Node.js và mã kiểm tra](https://nodejs.org/dist/v22.24.0/)
 
 Nếu đã dùng bộ cài MCP thủ công trước đây, chạy `codex mcp remove uet_portal` trước khi cài plugin để dùng một kết nối UET Portal. Token DPAPI đã lưu ở vị trí mặc định vẫn dùng được.
 
@@ -47,7 +49,7 @@ codex plugin marketplace upgrade uet-portal
 
 ## Cài thủ công từ mã nguồn
 
-Tải repo và chạy các lệnh sau trong thư mục repo để cài thư viện, kiểm thử và tạo bản chạy.
+Cài Node.js 22.1 trở lên nếu bạn muốn tự build từ mã nguồn. Tải repo và chạy các lệnh sau trong thư mục repo để cài thư viện, kiểm thử và tạo bản chạy.
 
 ```sh
 npm ci

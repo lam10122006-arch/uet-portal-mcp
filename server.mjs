@@ -70,7 +70,7 @@ function createServer() {
     saveToken: storePortalToken,
   })
   const server = new McpServer(
-    { name: 'uet-portal', version: '1.1.0' },
+    { name: 'uet-portal', version: '1.2.0' },
     { instructions: [
       'Khi được yêu cầu thiết lập token trên Windows, gọi open_token_setup và gửi liên kết để người dùng tự nhập trong trình duyệt.',
       'Dùng list_courses để lấy course_id, list_assignments để lấy assignment_id, list_discussions để lấy topic_id và list_discussion_entries để lấy ID bài đăng.',

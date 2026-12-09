@@ -1,6 +1,6 @@
 {
   "name": "uet-portal-mcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Đọc thông tin học tập UET Portal và thiết lập token qua biểu mẫu trên máy cá nhân.",
   "author": {
     "name": "lam10122006-arch",

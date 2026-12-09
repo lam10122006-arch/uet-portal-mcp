@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/client'
@@ -9,14 +9,39 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 
 const serverPath = process.env.UET_MCP_TEST_SERVER ?? fileURLToPath(new URL('../server.mjs', import.meta.url))
 const fixtureUrl = new URL('./portal-fixture.mjs', import.meta.url).href
+const pluginRoot = process.env.UET_MCP_TEST_PLUGIN_ROOT
+
+async function createFixtureTransport(env = { UET_PORTAL_TOKEN: 'test-token' }) {
+  if (!pluginRoot) {
+    return new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', fixtureUrl, serverPath],
+      env,
+    })
+  }
+
+  // Dùng nguyên lệnh của plugin đã cài; chỉ chèn fixture vào môi trường kiểm thử.
+  const manifest = JSON.parse(await readFile(join(pluginRoot, '.mcp.json'), 'utf8'))
+  const server = manifest.mcpServers?.uet_portal
+  assert.ok(server?.command, 'Manifest plugin đã cài phải khai báo máy chủ uet_portal')
+  assert.ok(Array.isArray(server.args), 'Manifest plugin đã cài phải khai báo args')
+  assert.equal(typeof server.cwd, 'string', 'Manifest plugin đã cài phải khai báo cwd')
+  const fixtureOptions = `--import=${fixtureUrl}`
+  return new StdioClientTransport({
+    command: server.command,
+    args: server.args,
+    cwd: resolve(pluginRoot, server.cwd),
+    env: {
+      ...(server.env ?? {}),
+      ...env,
+      NODE_OPTIONS: [server.env?.NODE_OPTIONS, fixtureOptions].filter(Boolean).join(' '),
+    },
+  })
+}
 
 test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP bằng fixture', async () => {
   const client = new Client({ name: 'uet-portal-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ['--import', fixtureUrl, serverPath],
-    env: { UET_PORTAL_TOKEN: 'test-token' },
-  })
+  const transport = await createFixtureTransport()
   try {
     await client.connect(transport)
     const { tools } = await client.listTools()
@@ -319,11 +344,7 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
 
 test('list_course_members qua stdio giới hạn dữ liệu, bộ lọc và phân trang', async () => {
   const client = new Client({ name: 'uet-portal-members-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ['--import', fixtureUrl, serverPath],
-    env: { UET_PORTAL_TOKEN: 'test-token' },
-  })
+  const transport = await createFixtureTransport()
   const course_id = '9007199254740993'
   const callMembers = (arguments_) => client.callTool({ name: 'list_course_members', arguments: arguments_ })
   try {
@@ -385,9 +406,7 @@ test('list_course_members qua stdio giới hạn dữ liệu, bộ lọc và ph�
 
 test('list_upcoming_assignments qua stdio lọc bài chưa hoàn thành và đọc tiếp với cửa sổ mặc định', async () => {
   const client = new Client({ name: 'uet-upcoming-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath, args: ['--import', fixtureUrl, serverPath], env: { UET_PORTAL_TOKEN: 'test-token' },
-  })
+  const transport = await createFixtureTransport()
   try {
     await client.connect(transport)
     const tool = (await client.listTools()).tools.find(({ name }) => name === 'list_upcoming_assignments')
@@ -432,9 +451,7 @@ test('list_upcoming_assignments qua stdio lọc bài chưa hoàn thành và đ�
 
 test('list_upcoming_assignments giữ phạm vi môn và từ chối thay truy vấn khi đọc tiếp', async () => {
   const client = new Client({ name: 'uet-upcoming-course-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath, args: ['--import', fixtureUrl, serverPath], env: { UET_PORTAL_TOKEN: 'test-token' },
-  })
+  const transport = await createFixtureTransport()
   const name = 'list_upcoming_assignments'
   const query = { course_id: '9007199254740993', days: 3, limit: 2 }
   try {
@@ -464,9 +481,7 @@ test('list_upcoming_assignments giữ phạm vi môn và từ chối thay truy v
 
 test('list_upcoming_assignments kiểm tra đầu vào chặt và giữ lỗi giới hạn truy cập', async () => {
   const client = new Client({ name: 'uet-upcoming-errors-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath, args: ['--import', fixtureUrl, serverPath], env: { UET_PORTAL_TOKEN: 'test-token' },
-  })
+  const transport = await createFixtureTransport()
   const name = 'list_upcoming_assignments'
   try {
     await client.connect(transport)
@@ -495,11 +510,7 @@ test('lưu token từ trang cài đặt và đọc lại bằng MCP trên Window
   const directory = await mkdtemp(join(tmpdir(), 'uet-mcp-setup-test-'))
   const tokenFile = join(directory, 'uet-portal.token')
   const client = new Client({ name: 'uet-portal-setup-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: ['--import', fixtureUrl, serverPath],
-    env: { UET_PORTAL_TOKEN: '', UET_PORTAL_TOKEN_FILE: tokenFile },
-  })
+  const transport = await createFixtureTransport({ UET_PORTAL_TOKEN: '', UET_PORTAL_TOKEN_FILE: tokenFile })
   try {
     await client.connect(transport)
     const before = await client.callTool({ name: 'check_connection', arguments: {} })

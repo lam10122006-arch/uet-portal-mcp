@@ -11,7 +11,7 @@ const launcher = join(root, 'Install-UET-Portal.cmd')
 const installUrl = 'codex://plugins/install/uet-portal-mcp?marketplace=uet-portal'
 const windowsOnly = { skip: process.platform !== 'win32', timeout: 30000 }
 
-function runLauncher(t, { codexKind = 'cmd', codexExit = 0, node = true, nodeVersion, git = true } = {}) {
+function runLauncher(t, { codexKind = 'cmd', codexExit = 0, node = true, git = true } = {}) {
   assert.ok(existsSync(launcher), 'Thiếu bộ cài độc lập Install-UET-Portal.cmd')
   const directory = mkdtempSync(join(tmpdir(), 'uet marketplace '))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
@@ -46,8 +46,7 @@ function runLauncher(t, { codexKind = 'cmd', codexExit = 0, node = true, nodeVer
   require('node:fs').appendFileSync(process.env.UET_TEST_LOG, process.report.getReport().header.commandLine.slice(1).join(' ') + '\\n');
   process.exit(Number(process.env.UET_TEST_CODEX_EXIT));
 }
-${nodeVersion ? `Object.defineProperty(process, 'version', { value: 'v${nodeVersion}' });
-Object.defineProperty(process.versions, 'node', { value: '${nodeVersion}' });` : ''}\n`)
+`)
   env.NODE_OPTIONS = `--require "${preload.replaceAll('\\', '/')}"`
   if (codexKind === 'cmd') {
     writeFileSync(join(bin, 'codex.cmd'), '@echo off\r\n>>"%UET_TEST_LOG%" echo %*\r\nexit /b %UET_TEST_CODEX_EXIT%\r\n')
@@ -93,28 +92,23 @@ test('lỗi thêm marketplace trả mã lỗi và không in liên kết cài', w
   assert.ok(!result.output.includes(installUrl), result.output)
 })
 
-for (const missing of ['codex', 'node', 'git']) {
+for (const missing of ['codex', 'git']) {
   test(`thiếu ${missing} dừng trước khi đăng ký marketplace`, windowsOnly, (t) => {
-    const result = runLauncher(t, { codexKind: missing === 'codex' ? 'missing' : 'cmd', node: missing !== 'node', git: missing !== 'git' })
+    const result = runLauncher(t, { codexKind: missing === 'codex' ? 'missing' : 'cmd', git: missing !== 'git' })
     assert.notEqual(result.status, 0, result.output)
     assert.deepEqual(result.calls, [])
     assert.ok(!result.output.includes(installUrl), result.output)
   })
 }
 
-test('Node 22.0 bị từ chối trước khi đăng ký marketplace', windowsOnly, (t) => {
-  const result = runLauncher(t, { nodeVersion: '22.0.0' })
-  assert.notEqual(result.status, 0, result.output)
-  assert.deepEqual(result.calls, [])
-  assert.ok(!result.output.includes(installUrl), result.output)
-})
-
-test('Node 22.1 đạt phiên bản tối thiểu để đăng ký marketplace', windowsOnly, (t) => {
-  const result = runLauncher(t, { nodeVersion: '22.1.0' })
-  assert.equal(result.status, 0, result.output)
-  assertMarketplaceCall(result.calls)
-  assert.ok(result.stdout.includes(installUrl), result.output)
-})
+for (const codexKind of ['cmd', 'exe', 'desktop']) {
+  test(`không có node.exe trên PATH vẫn đăng ký marketplace bằng Codex ${codexKind}`, windowsOnly, (t) => {
+    const result = runLauncher(t, { codexKind, node: false })
+    assert.equal(result.status, 0, result.output)
+    assertMarketplaceCall(result.calls)
+    assert.ok(result.stdout.includes(installUrl), result.output)
+  })
+}
 
 test('gói plugin trỏ tới skill có thật và bộ cài không thu thập token', () => {
   const pluginRoot = join(root, 'plugins', 'uet-portal-mcp')

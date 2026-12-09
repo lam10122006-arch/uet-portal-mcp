@@ -1,9 +1,10 @@
 {
   "mcpServers": {
     "uet_portal": {
-      "command": "node",
-      "args": ["server/uet-portal-mcp.cjs"],
+      "command": "powershell.exe",
+      "args": ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "server/start-windows.ps1"],
       "cwd": ".",
+      "startup_timeout_sec": 30,
       "tools": {
         "submit_assignment": { "approval_mode": "prompt" },
         "post_discussion_reply": { "approval_mode": "prompt" },
