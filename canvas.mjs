@@ -98,6 +98,43 @@ export class CanvasApi {
     return this.#list('/api/v1/courses/' + courseId + '/assignments', { 'include[]': 'submission' }, limit)
   }
 
+  async upcomingAssignments({ courseId, startAt, endAt, limit, cursor }) {
+    const filters = { start_date: startAt, end_date: endAt, filter: 'incomplete_items', order: 'asc' }
+    if (courseId !== null) filters['context_codes[]'] = 'course_' + courseId
+    const start = Date.parse(startAt)
+    const end = Date.parse(endAt)
+    const token = this.#token()
+    const signal = AbortSignal.timeout(API_TIMEOUT_MS)
+    const visited = new Set()
+    let nextCursor = cursor
+    let items
+
+    // Planner có thể chứa cả trang thông báo, sự kiện và các mục khác.
+    do {
+      visited.add(nextCursor)
+      const page = await this.#readPage('/api/v1/planner/items', filters, {
+        limit,
+        cursor: nextCursor,
+        token,
+        signal,
+        invalidResponse: 'UET-LMS không trả về danh sách Planner hợp lệ.',
+      })
+      if (page.next_cursor !== null && visited.has(page.next_cursor)) {
+        throw new CanvasError('INVALID_PAGINATION', 'UET-LMS gửi mã phân trang bị lặp.')
+      }
+      nextCursor = page.next_cursor ?? undefined
+      items = page.items.flatMap((item) => {
+        const assignment = upcomingAssignment(item, courseId, start, end)
+        return assignment ? [assignment] : []
+      })
+    } while (nextCursor && !items.length && visited.size < MAX_PAGES)
+
+    return {
+      items: items.sort((first, second) => first.due_at.localeCompare(second.due_at)),
+      next_cursor: nextCursor ?? null,
+    }
+  }
+
   discussions(courseId, limit) {
     return this.#list('/api/v1/courses/' + courseId + '/discussion_topics', {}, limit)
   }
@@ -280,11 +317,13 @@ export class CanvasApi {
     }, limit)
   }
 
-  async #readPage(path, filters, { limit, cursor, validItem, invalidResponse }) {
+  async #readPage(path, filters, {
+    limit, cursor, validItem = () => true, invalidResponse, token = this.#token(), signal = AbortSignal.timeout(API_TIMEOUT_MS),
+  }) {
     const url = new URL(path, PORTAL_ORIGIN)
     url.search = new URLSearchParams({ ...filters, per_page: String(limit) })
     if (cursor !== undefined) url.searchParams.set('page', cursor)
-    const { data, links } = await this.#get(url, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
+    const { data, links } = await this.#get(url, token, signal)
     if (!Array.isArray(data) || data.some((item) => !item || typeof item !== 'object' || Array.isArray(item) || !validItem(item))) {
       throw new CanvasError('INVALID_RESPONSE', invalidResponse)
     }
@@ -328,6 +367,30 @@ export class CanvasApi {
 function validId(value) {
   return (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)) ||
     (Number.isSafeInteger(value) && value > 0)
+}
+
+function upcomingAssignment(item, requestedCourse, start, end) {
+  const { course_id, plannable_id, plannable, plannable_date, submissions, planner_override } = item
+  if (item.plannable_type !== 'assignment' || !validId(course_id) || !validId(plannable_id) ||
+      typeof plannable?.title !== 'string' || !plannable.title.trim() ||
+      (requestedCourse !== null && String(course_id) !== requestedCourse) ||
+      submissions?.excused === true || planner_override?.marked_complete === true ||
+      (submissions?.submitted === true && submissions.redo_request !== true)) {
+    return null
+  }
+
+  // Ngày Planner đã tính hạn nộp riêng của người học nếu có.
+  const due = typeof plannable_date === 'string' ? Date.parse(plannable_date) : NaN
+  if (!Number.isFinite(due) || due < start || due > end) return null
+
+  return {
+    id: String(plannable_id),
+    course_id: String(course_id),
+    course_name: typeof item.context_name === 'string' && item.context_name.trim() ? item.context_name : null,
+    name: plannable.title,
+    due_at: new Date(due).toISOString(),
+    url: PORTAL_ORIGIN + '/courses/' + course_id + '/assignments/' + plannable_id,
+  }
 }
 
 function plainTextHtml(text) {

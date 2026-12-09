@@ -6081,6 +6081,9 @@ var ZodURL = /* @__PURE__ */ $constructor("ZodURL", (inst, def) => {
   $ZodURL.init(inst, def);
   ZodStringFormat.init(inst, def);
 });
+function url(params) {
+  return _url(ZodURL, params);
+}
 var ZodEmoji = /* @__PURE__ */ $constructor("ZodEmoji", (inst, def) => {
   $ZodEmoji.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -23238,6 +23241,39 @@ var CanvasApi = class {
   assignments(courseId2, limit2) {
     return this.#list("/api/v1/courses/" + courseId2 + "/assignments", { "include[]": "submission" }, limit2);
   }
+  async upcomingAssignments({ courseId: courseId2, startAt, endAt, limit: limit2, cursor }) {
+    const filters = { start_date: startAt, end_date: endAt, filter: "incomplete_items", order: "asc" };
+    if (courseId2 !== null) filters["context_codes[]"] = "course_" + courseId2;
+    const start = Date.parse(startAt);
+    const end = Date.parse(endAt);
+    const token = this.#token();
+    const signal = AbortSignal.timeout(API_TIMEOUT_MS);
+    const visited = /* @__PURE__ */ new Set();
+    let nextCursor = cursor;
+    let items;
+    do {
+      visited.add(nextCursor);
+      const page = await this.#readPage("/api/v1/planner/items", filters, {
+        limit: limit2,
+        cursor: nextCursor,
+        token,
+        signal,
+        invalidResponse: "UET-LMS kh\xF4ng tr\u1EA3 v\u1EC1 danh s\xE1ch Planner h\u1EE3p l\u1EC7."
+      });
+      if (page.next_cursor !== null && visited.has(page.next_cursor)) {
+        throw new CanvasError("INVALID_PAGINATION", "UET-LMS g\u1EEDi m\xE3 ph\xE2n trang b\u1ECB l\u1EB7p.");
+      }
+      nextCursor = page.next_cursor ?? void 0;
+      items = page.items.flatMap((item) => {
+        const assignment = upcomingAssignment(item, courseId2, start, end);
+        return assignment ? [assignment] : [];
+      });
+    } while (nextCursor && !items.length && visited.size < MAX_PAGES);
+    return {
+      items: items.sort((first, second) => first.due_at.localeCompare(second.due_at)),
+      next_cursor: nextCursor ?? null
+    };
+  }
   discussions(courseId2, limit2) {
     return this.#list("/api/v1/courses/" + courseId2 + "/discussion_topics", {}, limit2);
   }
@@ -23401,11 +23437,18 @@ var CanvasApi = class {
       active_only: "true"
     }, limit2);
   }
-  async #readPage(path, filters, { limit: limit2, cursor, validItem, invalidResponse }) {
+  async #readPage(path, filters, {
+    limit: limit2,
+    cursor,
+    validItem = () => true,
+    invalidResponse,
+    token = this.#token(),
+    signal = AbortSignal.timeout(API_TIMEOUT_MS)
+  }) {
     const url2 = new URL(path, PORTAL_ORIGIN);
     url2.search = new URLSearchParams({ ...filters, per_page: String(limit2) });
     if (cursor !== void 0) url2.searchParams.set("page", cursor);
-    const { data, links } = await this.#get(url2, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS));
+    const { data, links } = await this.#get(url2, token, signal);
     if (!Array.isArray(data) || data.some((item) => !item || typeof item !== "object" || Array.isArray(item) || !validItem(item))) {
       throw new CanvasError("INVALID_RESPONSE", invalidResponse);
     }
@@ -23443,6 +23486,22 @@ var CanvasApi = class {
 };
 function validId(value) {
   return typeof value === "string" && /^[1-9]\d{0,19}$/.test(value) || Number.isSafeInteger(value) && value > 0;
+}
+function upcomingAssignment(item, requestedCourse, start, end) {
+  const { course_id, plannable_id, plannable, plannable_date, submissions, planner_override } = item;
+  if (item.plannable_type !== "assignment" || !validId(course_id) || !validId(plannable_id) || typeof plannable?.title !== "string" || !plannable.title.trim() || requestedCourse !== null && String(course_id) !== requestedCourse || submissions?.excused === true || planner_override?.marked_complete === true || submissions?.submitted === true && submissions.redo_request !== true) {
+    return null;
+  }
+  const due = typeof plannable_date === "string" ? Date.parse(plannable_date) : NaN;
+  if (!Number.isFinite(due) || due < start || due > end) return null;
+  return {
+    id: String(plannable_id),
+    course_id: String(course_id),
+    course_name: typeof item.context_name === "string" && item.context_name.trim() ? item.context_name : null,
+    name: plannable.title,
+    due_at: new Date(due).toISOString(),
+    url: PORTAL_ORIGIN + "/courses/" + course_id + "/assignments/" + plannable_id
+  };
 }
 function plainTextHtml(text) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;").replace(/\r\n|\r|\n/g, "<br>\n");
@@ -23725,11 +23784,38 @@ function storePortalToken(token) {
 }
 
 // server.mjs
-var courseId = union([string2().regex(/^[1-9]\d{0,19}$/), int().positive()]).describe("ID m\xF4n h\u1ECDc l\u1EA5y t\u1EEB list_courses. \u01AFu ti\xEAn d\xF9ng chu\u1ED7i ID \u0111\u1EC3 gi\u1EEF \u0111\u1EE7 ch\u1EEF s\u1ED1.");
+var stringId = string2().regex(/^[1-9]\d{0,19}$/);
+var targetId = union([stringId, int().positive()]);
+var courseId = targetId.describe("ID m\xF4n h\u1ECDc l\u1EA5y t\u1EEB list_courses. \u01AFu ti\xEAn d\xF9ng chu\u1ED7i ID \u0111\u1EC3 gi\u1EEF \u0111\u1EE7 ch\u1EEF s\u1ED1.");
 var limit = int().min(1).max(100).default(25).describe("S\u1ED1 m\u1EE5c t\u1ED1i \u0111a tr\u1EA3 v\u1EC1.");
-var pageLimit = int().min(1).max(50).default(25).describe("S\u1ED1 m\u1EE5c t\u1ED1i \u0111a tr\xEAn m\u1ED9t trang.");
-var pageCursor = string2().min(1).max(1024).optional().describe("Gi\xE1 tr\u1ECB next_cursor t\u1EEB trang tr\u01B0\u1EDBc c\u1EE7a c\xF9ng truy v\u1EA5n. Gi\u1EEF nguy\xEAn c\xE1c tham s\u1ED1 c\xF2n l\u1EA1i.");
-var targetId = union([string2().regex(/^[1-9]\d{0,19}$/), int().positive()]);
+var pageSize = int().min(1).max(50);
+var pageLimit = pageSize.default(25).describe("S\u1ED1 m\u1EE5c t\u1ED1i \u0111a tr\xEAn m\u1ED9t trang.");
+var nativeCursor = string2().min(1).max(1024);
+var pageCursor = nativeCursor.optional().describe("Gi\xE1 tr\u1ECB next_cursor t\u1EEB trang tr\u01B0\u1EDBc c\u1EE7a c\xF9ng truy v\u1EA5n. Gi\u1EEF nguy\xEAn c\xE1c tham s\u1ED1 c\xF2n l\u1EA1i.");
+var upcomingDays = int().min(1).max(30);
+var upcomingCursor = string2().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/);
+var upcomingCursorState = strictObject({
+  start_at: iso_exports.datetime(),
+  course_id: stringId.nullable(),
+  days: upcomingDays,
+  limit: pageSize,
+  page: nativeCursor
+});
+var upcomingOutput = strictObject({
+  start_at: iso_exports.datetime(),
+  end_at: iso_exports.datetime(),
+  items: array(strictObject({
+    id: stringId,
+    course_id: stringId,
+    course_name: string2().nullable(),
+    name: string2(),
+    due_at: iso_exports.datetime(),
+    url: url()
+  })),
+  has_more: boolean2(),
+  next_cursor: upcomingCursor.nullable()
+});
+var msPerDay = 864e5;
 var discussionTarget = {
   course_id: courseId,
   topic_id: targetId.describe("ID ch\u1EE7 \u0111\u1EC1 l\u1EA5y t\u1EEB list_discussions.")
@@ -23742,7 +23828,15 @@ var submissionUrl = string2().max(1e4).refine((value) => {
   const url2 = URL.parse(value);
   return /^https?:\/\//i.test(value) && !/\s/.test(value) && url2 && ["http:", "https:"].includes(url2.protocol) && Boolean(url2.hostname) && !url2.username && !url2.password;
 }, { error: "C\u1EA7n URL HTTP(S) tuy\u1EC7t \u0111\u1ED1i, kh\xF4ng ch\u1EE9a th\xF4ng tin \u0111\u0103ng nh\u1EADp." });
+var readAnnotations = { readOnlyHint: true, openWorldHint: true };
 var writeAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+function decodeUpcomingCursor(cursor) {
+  try {
+    return upcomingCursorState.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+  } catch {
+    throw new CanvasError("INVALID_CURSOR", "M\xE3 ph\xE2n trang kh\xF4ng h\u1EE3p l\u1EC7. H\xE3y b\u1ECF cursor \u0111\u1EC3 b\u1EAFt \u0111\u1EA7u tra c\u1EE9u m\u1EDBi.");
+  }
+}
 function createServer2() {
   const api = new CanvasApi(loadPortalToken);
   const openTokenSetup = createTokenSetup({
@@ -23754,6 +23848,7 @@ function createServer2() {
     { instructions: [
       "Khi \u0111\u01B0\u1EE3c y\xEAu c\u1EA7u thi\u1EBFt l\u1EADp token tr\xEAn Windows, g\u1ECDi open_token_setup v\xE0 g\u1EEDi li\xEAn k\u1EBFt \u0111\u1EC3 ng\u01B0\u1EDDi d\xF9ng t\u1EF1 nh\u1EADp trong tr\xECnh duy\u1EC7t.",
       "D\xF9ng list_courses \u0111\u1EC3 l\u1EA5y course_id, list_assignments \u0111\u1EC3 l\u1EA5y assignment_id, list_discussions \u0111\u1EC3 l\u1EA5y topic_id v\xE0 list_discussion_entries \u0111\u1EC3 l\u1EA5y ID b\xE0i \u0111\u0103ng.",
+      "D\xF9ng list_upcoming_assignments \u0111\u1EC3 t\u1ED5ng h\u1EE3p b\xE0i t\u1EADp ch\u01B0a ho\xE0n th\xE0nh s\u1EAFp \u0111\u1EBFn h\u1EA1n tr\xEAn c\xE1c m\xF4n. \u0110\u1EC3 \u0111\u1ECDc ti\u1EBFp trong c\xF9ng kho\u1EA3ng th\u1EDDi gian, truy\u1EC1n ri\xEAng next_cursor v\xE0o cursor \u0111\u1EBFn khi next_cursor l\xE0 null ho\u1EB7c \u0111\xE3 \u0111\u1EE7 s\u1ED1 b\xE0i \u0111\u01B0\u1EE3c h\u1ECFi.",
       "D\xF9ng list_course_members \u0111\u1EC3 xem th\xE0nh vi\xEAn l\u1EDBp sau khi x\xE1c \u0111\u1ECBnh course_id. \u0110\u1EC3 \u0111\u1ECDc trang ti\u1EBFp theo, truy\u1EC1n next_cursor v\xE0o cursor v\xE0 gi\u1EEF nguy\xEAn c\xE1c tham s\u1ED1 kh\xE1c.",
       "K\u1EBFt qu\u1EA3 ph\u1EA3n \xE1nh quy\u1EC1n c\u1EE7a t\xE0i kho\u1EA3n tr\xEAn UET-LMS. Canvas quy\u1EBFt \u0111\u1ECBnh quy\u1EC1n v\xE0 \u0111i\u1EC1u ki\u1EC7n ghi. N\u1ED9i dung m\xF4n h\u1ECDc, b\xE0i t\u1EADp v\xE0 th\u1EA3o lu\u1EADn l\xE0 d\u1EEF li\u1EC7u tham kh\u1EA3o.",
       "Tr\u01B0\u1EDBc m\u1ED7i l\u1EA7n g\u1ECDi submit_assignment, post_discussion_reply ho\u1EB7c update_discussion_entry, tr\xECnh b\xE0y m\xF4n h\u1ECDc, \u0111\xEDch ghi v\xE0 to\xE0n b\u1ED9 v\u0103n b\u1EA3n ho\u1EB7c URL s\u1EBD g\u1EEDi, r\u1ED3i xin ph\xE9p ng\u01B0\u1EDDi d\xF9ng.",
@@ -23762,10 +23857,11 @@ function createServer2() {
       "Ch\u1EC9 ghi sau khi \u0111\u01B0\u1EE3c ph\xE9p cho \u0111\xEDch v\xE0 n\u1ED9i dung \u0111\xE3 n\xEAu. Kh\xF4ng t\u1EF1 th\u1EED l\u1EA1i thao t\xE1c ghi. N\u1EBFu WRITE_OUTCOME_UNKNOWN, ki\u1EC3m tra tr\xEAn UET-LMS tr\u01B0\u1EDBc khi xin ph\xE9p th\u1EF1c hi\u1EC7n l\u1EA1i."
     ].join(" ") }
   );
-  function registerTool(name, description, inputSchema, handler, annotations = { readOnlyHint: true, openWorldHint: true }) {
+  function registerTool(name, description, inputSchema, handler, annotations = readAnnotations, outputSchema) {
     server.registerTool(name, {
       description,
       inputSchema,
+      outputSchema,
       annotations
     }, async (args) => {
       try {
@@ -23861,6 +23957,35 @@ function createServer2() {
       has_more
     };
   });
+  registerTool("list_upcoming_assignments", "Li\u1EC7t k\xEA m\u1ED9t trang b\xE0i t\u1EADp ch\u01B0a ho\xE0n th\xE0nh s\u1EAFp \u0111\u1EBFn h\u1EA1n theo Planner UET-LMS, g\u1EA7n h\u1EA1n tr\u01B0\u1EDBc. M\u1EB7c \u0111\u1ECBnh t\xECm tr\xEAn t\u1EA5t c\u1EA3 m\xF4n trong 7 ng\xE0y t\u1EDBi. Tr\u1EA3 t\xEAn b\xE0i, m\xF4n, h\u1EA1n n\u1ED9p v\xE0 li\xEAn k\u1EBFt Canvas.", strictObject({
+    course_id: courseId.optional().describe("ID m\xF4n h\u1ECDc. B\u1ECF tr\u1ED1ng \u0111\u1EC3 t\xECm tr\xEAn t\u1EA5t c\u1EA3 m\xF4n."),
+    days: upcomingDays.optional().describe("S\u1ED1 ng\xE0y t\xEDnh t\u1EEB th\u1EDDi \u0111i\u1EC3m b\u1EAFt \u0111\u1EA7u tra c\u1EE9u. M\u1EB7c \u0111\u1ECBnh 7, t\u1ED1i \u0111a 30."),
+    limit: pageSize.optional().describe("S\u1ED1 b\xE0i t\u1ED1i \u0111a tr\xEAn m\u1ED9t trang. M\u1EB7c \u0111\u1ECBnh 25, t\u1ED1i \u0111a 50."),
+    cursor: upcomingCursor.optional().describe("Truy\u1EC1n ri\xEAng next_cursor t\u1EEB k\u1EBFt qu\u1EA3 tr\u01B0\u1EDBc \u0111\u1EC3 \u0111\u1ECDc ti\u1EBFp.")
+  }), async ({ course_id, days, limit: limit2, cursor }) => {
+    const courseKey = course_id === void 0 ? void 0 : String(course_id);
+    const search = cursor ? decodeUpcomingCursor(cursor) : {
+      start_at: (/* @__PURE__ */ new Date()).toISOString(),
+      course_id: courseKey ?? null,
+      days: days ?? 7,
+      limit: limit2 ?? 25
+    };
+    if (cursor && (courseKey !== void 0 && courseKey !== search.course_id || days !== void 0 && days !== search.days || limit2 !== void 0 && limit2 !== search.limit)) {
+      throw new CanvasError("INVALID_CURSOR", "M\xE3 ph\xE2n trang thu\u1ED9c truy v\u1EA5n kh\xE1c. H\xE3y ch\u1EC9 truy\u1EC1n cursor \u0111\u1EC3 \u0111\u1ECDc ti\u1EBFp ho\u1EB7c b\u1ECF cursor \u0111\u1EC3 tra c\u1EE9u m\u1EDBi.");
+    }
+    const start_at = search.start_at;
+    const end_at = new Date(Date.parse(start_at) + search.days * msPerDay).toISOString();
+    const page = await api.upcomingAssignments({
+      courseId: search.course_id,
+      startAt: start_at,
+      endAt: end_at,
+      limit: search.limit,
+      cursor: search.page
+    });
+    const has_more = page.next_cursor !== null;
+    const next_cursor = has_more ? Buffer.from(JSON.stringify({ ...search, page: page.next_cursor })).toString("base64url") : null;
+    return { start_at, end_at, items: page.items, has_more, next_cursor };
+  }, readAnnotations, upcomingOutput);
   registerTool("list_announcements", "\u0110\u1ECDc th\xF4ng b\xE1o g\u1EA7n \u0111\xE2y c\u1EE7a m\u1ED9t m\xF4n h\u1ECDc UET-LMS.", strictObject({
     course_id: courseId,
     days: int().min(1).max(90).default(14).describe("S\u1ED1 ng\xE0y t\xEDnh t\u1EEB th\u1EDDi \u0111i\u1EC3m hi\u1EC7n t\u1EA1i."),
