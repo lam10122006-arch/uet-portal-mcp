@@ -59,6 +59,15 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       name: 'list_assignments', arguments: { course_id: '9007199254740993' },
     })
     assert.equal(assignments.structuredContent.items[0].due_at, '2026-12-11T16:59:00Z')
+    assert.deepEqual(assignments.structuredContent.items.map(({ id, score, grade, points_possible }) => ({
+      id, score, grade, points_possible,
+    })), [
+      { id: '8', score: 8.5, grade: '8.5', points_possible: 10 },
+      { id: '11', score: 0, grade: '0', points_possible: 20 },
+      { id: '12', score: null, grade: null, points_possible: 10 },
+      { id: '13', score: null, grade: null, points_possible: 10 },
+    ])
+    assert.ok(assignments.structuredContent.items.every((assignment) => !Object.hasOwn(assignment, 'submission')))
 
     const announcements = await client.callTool({
       name: 'list_announcements', arguments: { course_id: '9007199254740993', days: 7 },

@@ -83,7 +83,7 @@ export class CanvasApi {
   }
 
   assignments(courseId, limit) {
-    return this.#list('/api/v1/courses/' + courseId + '/assignments', {}, limit)
+    return this.#list('/api/v1/courses/' + courseId + '/assignments', { 'include[]': 'submission' }, limit)
   }
 
   discussions(courseId, limit) {

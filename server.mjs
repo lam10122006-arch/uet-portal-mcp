@@ -90,21 +90,26 @@ function createServer() {
     }
   })
 
-  registerTool('list_assignments', 'Liệt kê bài tập và hạn nộp của một môn học UET-LMS.', z.strictObject({
+  registerTool('list_assignments', 'Liệt kê bài tập, hạn nộp và điểm đã công bố của tài khoản đang kết nối. Điểm chưa hiển thị được trả về null.', z.strictObject({
     course_id: courseId,
     limit,
   }), async ({ course_id, limit }) => {
     const { items, has_more } = await api.assignments(course_id, limit)
     return {
-      items: items.map((assignment) => ({
-        id: String(assignment.id),
-        name: assignment.name,
-        due_at: assignment.due_at,
-        unlock_at: assignment.unlock_at,
-        lock_at: assignment.lock_at,
-        points_possible: assignment.points_possible,
-        url: PORTAL_ORIGIN + '/courses/' + course_id + '/assignments/' + assignment.id,
-      })),
+      items: items.map((assignment) => {
+        const postedSubmission = assignment.submission?.posted_at ? assignment.submission : null
+        return {
+          id: String(assignment.id),
+          name: assignment.name,
+          due_at: assignment.due_at,
+          unlock_at: assignment.unlock_at,
+          lock_at: assignment.lock_at,
+          points_possible: assignment.points_possible,
+          score: postedSubmission?.score ?? null,
+          grade: postedSubmission?.grade ?? null,
+          url: PORTAL_ORIGIN + '/courses/' + course_id + '/assignments/' + assignment.id,
+        }
+      }),
       has_more,
     }
   })
