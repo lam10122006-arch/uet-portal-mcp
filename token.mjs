@@ -18,7 +18,8 @@ function runDpapi(input, operation) {
   const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
   const script = [
     '$ErrorActionPreference = "Stop"',
-    'Import-Module (Join-Path $PSHOME "Modules/Microsoft.PowerShell.Security")',
+    '$PSModuleAutoLoadingPreference = "None"',
+    'Import-Module ($PSHOME + "/Modules/Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1")',
     '$value = [Console]::In.ReadToEnd()',
     ...operation,
   ].join('\n')
@@ -29,7 +30,8 @@ function runDpapi(input, operation) {
     input,
     encoding: 'utf8',
     windowsHide: true,
-    timeout: 5000,
+    // Lần khởi động PowerShell đầu tiên trên runner Windows có thể mất hơn 5 giây.
+    timeout: 10_000,
     maxBuffer: 16_384,
   })
   return result.status === 0 ? result.stdout.trim() : ''

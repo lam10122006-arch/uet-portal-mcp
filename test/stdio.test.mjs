@@ -22,20 +22,23 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
       'check_connection',
+      'delete_discussion_entry',
       'list_announcements',
       'list_assignments',
       'list_courses',
+      'list_discussion_entries',
       'list_discussions',
       'open_token_setup',
       'post_discussion_reply',
       'submit_assignment',
+      'update_discussion_entry',
     ])
     for (const tool of tools) {
-      const writes = ['submit_assignment', 'post_discussion_reply'].includes(tool.name)
+      const writes = ['submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry'].includes(tool.name)
       assert.equal(tool.annotations.readOnlyHint, !writes && tool.name !== 'open_token_setup')
       if (writes) {
         assert.equal(tool.annotations.idempotentHint, false)
-        assert.equal(tool.annotations.destructiveHint, tool.name === 'submit_assignment')
+        assert.equal(tool.annotations.destructiveHint, tool.name !== 'post_discussion_reply')
         assert.match(tool.description, /xin phép/)
       }
     }
@@ -82,6 +85,40 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       has_more: false,
     })
 
+    const discussionTarget = { course_id: '9007199254740993', topic_id: '9' }
+    const rootId = '9007199254740995'
+    const firstPage = await client.callTool({
+      name: 'list_discussion_entries', arguments: { ...discussionTarget, limit: 1 },
+    })
+    assert.deepEqual(firstPage.structuredContent, {
+      items: [{
+        id: rootId, parent_entry_id: null, author_name: 'Giảng viên', message_html: '<p>Câu hỏi tuần 1</p>',
+        message_truncated: false, created_at: '2026-12-09T08:00:00Z', updated_at: '2026-12-09T08:00:00Z',
+        deleted: false, has_attachment: false,
+      }],
+      has_more: true, next_cursor: '2',
+    })
+    const secondPage = await client.callTool({
+      name: 'list_discussion_entries', arguments: { ...discussionTarget, limit: 1, cursor: firstPage.structuredContent.next_cursor },
+    })
+    assert.deepEqual(secondPage.structuredContent, {
+      items: [{
+        id: '93', parent_entry_id: null, author_name: 'Bạn học', message_html: 'x'.repeat(3000),
+        message_truncated: true, created_at: null, updated_at: null, deleted: false, has_attachment: true,
+      }],
+      has_more: false, next_cursor: null,
+    })
+    const descendants = await client.callTool({
+      name: 'list_discussion_entries', arguments: { ...discussionTarget, root_entry_id: rootId },
+    })
+    assert.deepEqual(descendants.structuredContent, {
+      items: [{
+        id: '92', parent_entry_id: rootId, author_name: 'Bạn học', message_html: '<p>Ý kiến ban đầu</p>',
+        message_truncated: false, created_at: null, updated_at: null, deleted: false, has_attachment: false,
+      }],
+      has_more: false, next_cursor: null,
+    })
+
     for (const args of [
       {}, { text: 'Nội dung', url: 'https://example.invalid' }, { text: '   ' },
       { url: '/relative' }, { url: 'javascript:alert(1)' }, { url: 'ftp://example.invalid' },
@@ -100,6 +137,20 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       assert.equal(invalidReply.isError, true)
       assert.match(invalidReply.content[0].text, /Input validation error/)
     }
+    for (const [name, arguments_] of [
+      ['list_discussion_entries', { root_entry_id: '../92' }],
+      ['list_discussion_entries', { cursor: '' }],
+      ['list_discussion_entries', { limit: 0 }],
+      ['post_discussion_reply', { parent_entry_id: '../92', message: 'x' }],
+      ['update_discussion_entry', { entry_id: '../91', message: 'x' }],
+      ['update_discussion_entry', { entry_id: '91', message: '   ' }],
+      ['delete_discussion_entry', { entry_id: '0' }],
+      ['delete_discussion_entry', { entry_id: '91', message: 'không nhận nội dung' }],
+    ]) {
+      const invalidEntry = await client.callTool({ name, arguments: { ...discussionTarget, ...arguments_ } })
+      assert.equal(invalidEntry.isError, true, name)
+      assert.match(invalidEntry.content[0].text, /Input validation error/, name)
+    }
 
     const submission = await client.callTool({
       name: 'submit_assignment', arguments: { course_id: '9007199254740993', assignment_id: '8', text: '<b>Bài làm</b>' },
@@ -114,6 +165,71 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     assert.deepEqual(reply.structuredContent, {
       confirmed: true, course_id: '9007199254740993', topic_id: '9', entry_id: '90',
       url: 'https://portal.uet.vnu.edu.vn/courses/9007199254740993/discussion_topics/9',
+    })
+
+    const rootEntries = await client.callTool({ name: 'list_discussion_entries', arguments: discussionTarget })
+    assert.equal(rootEntries.structuredContent.items.find(({ id }) => id === '90').message_html, 'Ý kiến &amp; góp ý')
+    assert.deepEqual(rootEntries.structuredContent.items.find(({ id }) => id === '94'), {
+      id: '94', parent_entry_id: null, author_name: null, message_html: null, message_truncated: false,
+      created_at: null, updated_at: null, deleted: true, has_attachment: false,
+    })
+
+    // Mọi thao tác ghi đi qua MCP và được xác nhận bằng lần đọc trạng thái tiếp theo.
+    const nestedReply = await client.callTool({
+      name: 'post_discussion_reply',
+      arguments: { ...discussionTarget, parent_entry_id: '92', message: '<p>Trả lời lồng</p>' },
+    })
+    const entryReceipt = {
+      confirmed: true, ...discussionTarget, entry_id: '91',
+      url: 'https://portal.uet.vnu.edu.vn/courses/9007199254740993/discussion_topics/9',
+    }
+    assert.deepEqual(nestedReply.structuredContent, { ...entryReceipt, parent_entry_id: '92' })
+    const postedReplies = await client.callTool({
+      name: 'list_discussion_entries', arguments: { ...discussionTarget, root_entry_id: rootId },
+    })
+    assert.equal(postedReplies.structuredContent.items.find(({ id }) => id === '91').message_html, '&lt;p&gt;Trả lời lồng&lt;/p&gt;')
+
+    const blockedUpdate = await client.callTool({
+      name: 'update_discussion_entry', arguments: { ...discussionTarget, entry_id: '93', message: 'Sửa bài có tệp' },
+    })
+    assert.equal(blockedUpdate.isError, true)
+    assert.equal(JSON.parse(blockedUpdate.content[0].text).code, 'ENTRY_HAS_ATTACHMENT')
+
+    const editedReply = await client.callTool({
+      name: 'update_discussion_entry',
+      arguments: { ...discussionTarget, entry_id: '91', message: '<b>Đã sửa</b> & "đúng"\nDòng hai' },
+    })
+    assert.deepEqual(editedReply.structuredContent, entryReceipt)
+    const editedReplies = await client.callTool({
+      name: 'list_discussion_entries', arguments: { ...discussionTarget, root_entry_id: rootId },
+    })
+    const editedEntry = editedReplies.structuredContent.items.find(({ id }) => id === '91')
+    assert.equal(editedEntry.message_html, '&lt;b&gt;Đã sửa&lt;/b&gt; &amp; &quot;đúng&quot;<br>\nDòng hai')
+    assert.equal(editedEntry.parent_entry_id, '92')
+    assert.equal(editedEntry.updated_at, '2026-12-09T08:01:00Z')
+
+    for (const [entry_id, code, http_status] of [
+      ['96', 'WRITE_DENIED', 403], ['97', 'WRITE_OUTCOME_UNKNOWN', 503],
+    ]) {
+      const failedDelete = await client.callTool({
+        name: 'delete_discussion_entry', arguments: { ...discussionTarget, entry_id },
+      })
+      assert.equal(failedDelete.isError, true)
+      const failure = JSON.parse(failedDelete.content[0].text)
+      assert.equal(failure.code, code)
+      assert.equal(failure.http_status, http_status)
+    }
+
+    const deletedReply = await client.callTool({
+      name: 'delete_discussion_entry', arguments: { ...discussionTarget, entry_id: '91' },
+    })
+    assert.deepEqual(deletedReply.structuredContent, { ...entryReceipt, deleted: true })
+    const remainingReplies = await client.callTool({
+      name: 'list_discussion_entries', arguments: { ...discussionTarget, root_entry_id: rootId },
+    })
+    assert.deepEqual(remainingReplies.structuredContent.items.find(({ id }) => id === '91'), {
+      id: '91', parent_entry_id: '92', author_name: null, message_html: null, message_truncated: false,
+      created_at: null, updated_at: null, deleted: true, has_attachment: false,
     })
 
     const invalid = await client.callTool({

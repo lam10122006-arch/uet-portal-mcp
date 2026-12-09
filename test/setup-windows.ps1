@@ -61,7 +61,8 @@ try {
     $installRoot = Join-Path $testRoot 'Người dùng Việt/Ứng dụng UET Portal MCP'
     $configFile = Join-Path $testRoot 'Cấu hình Codex riêng/config.toml'
     [void] [IO.Directory]::CreateDirectory((Split-Path $configFile))
-    [IO.File]::WriteAllText($configFile, "# giu chu thich`nmodel = 'gpt-6.1-sol'`n[mcp_servers.other]`ncommand = 'other-tool'`n[mcp_servers.uet_portal]`nurl = 'https://old.invalid/mcp'`nbearer_token_env_var = 'OLD_TOKEN'`n")
+    # Chỉ kiểm thử đăng ký MCP; tắt đồng bộ plugin nền trong Codex home tạm để tránh khóa tệp khi dọn.
+    [IO.File]::WriteAllText($configFile, "# giu chu thich`nmodel = 'gpt-6.1-sol'`n[features]`nplugins = false`n[mcp_servers.other]`ncommand = 'other-tool'`n[mcp_servers.uet_portal]`nurl = 'https://old.invalid/mcp'`nbearer_token_env_var = 'OLD_TOKEN'`n")
     Add-Type -AssemblyName System.Windows.Forms
     $form = New-UetPortalConnectionForm -BundleRoot $bundleRoot -InstallRoot $installRoot -ConfigFile $configFile
     Assert-True ($form.Controls.Find('CanvasToken', $true)[0].UseSystemPasswordChar) 'Ô token không được che.'
@@ -84,8 +85,10 @@ try {
     Assert-True (-not $config.Contains('old.invalid') -and -not $config.Contains('OLD_TOKEN')) 'Chưa thay transport HTTP cũ.'
     Assert-True (-not $config.Contains('test-token')) 'Config chứa token.'
     Assert-True ($config.Contains('UET_PORTAL_TOKEN_FILE') -and $config.Contains('uet-portal-mcp.cjs')) 'Thiếu cấu hình stdio/token file.'
-    Assert-True ($config.Contains('[mcp_servers.uet_portal.tools.submit_assignment]') -and $config.Contains('[mcp_servers.uet_portal.tools.post_discussion_reply]')) 'Thiếu phê duyệt thao tác ghi.'
-    Assert-True (([regex]::Matches($config, 'approval_mode = "prompt"')).Count -eq 2) 'Thao tác ghi chưa yêu cầu phê duyệt.'
+    foreach ($tool in @('submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry')) {
+        Assert-True ([regex]::IsMatch($config, '(?m)^\[mcp_servers\.uet_portal\.tools\.' + [regex]::Escape($tool) + '\]\r?\napproval_mode = "prompt"\r?$')) "Thao tác $tool chưa yêu cầu phê duyệt riêng."
+    }
+    Assert-True (([regex]::Matches($config, 'approval_mode = "prompt"')).Count -eq 4) 'Thao tác ghi chưa yêu cầu phê duyệt.'
     foreach ($name in @('uet-portal-mcp.cjs', 'uet-portal.token', 'Connect-UET-Portal.cmd', 'connect-uet-portal.ps1', 'set-uet-token.ps1')) { Assert-True (Test-Path (Join-Path $installRoot $name)) "Thiếu tệp cài: $name" }
     $distRoot = Join-Path $bundleRoot 'dist'
     [void] [IO.Directory]::CreateDirectory($distRoot)
