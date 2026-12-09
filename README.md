@@ -1,6 +1,6 @@
 # UET Portal MCP
 
-Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, bài tập, thông báo và các luồng thảo luận, nộp bài, đăng, sửa hoặc xóa phản hồi trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
+Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, bài tập, thông báo và các luồng thảo luận, nộp bài, thao tác với phản hồi và soạn tin Hộp thư trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
 
 ## Cài plugin từ GitHub trên Windows
 
@@ -84,6 +84,9 @@ approval_mode = 'prompt'
 
 [mcp_servers.uet_portal.tools.delete_discussion_entry]
 approval_mode = 'prompt'
+
+[mcp_servers.uet_portal.tools.send_inbox_message]
+approval_mode = 'prompt'
 ```
 
 Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê các môn học của tôi trên UET-LMS”.
@@ -103,9 +106,19 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `post_discussion_reply` | Đăng phản hồi văn bản vào chủ đề theo `course_id` và `topic_id`. Truyền thêm `parent_entry_id` để trả lời một bài viết hoặc phản hồi cụ thể. |
 | `update_discussion_entry` | Sửa nội dung văn bản thuần bằng `message` của mục có `entry_id` trong `course_id`, `topic_id`. |
 | `delete_discussion_entry` | Xóa mục có `entry_id` trong `course_id`, `topic_id`. |
+| `search_inbox_recipients` | Tìm người nhận Hộp thư bằng `query`. Có thể truyền `course_id` để phân biệt người trùng tên trong một môn học. |
+| `send_inbox_message` | Tạo cuộc hội thoại Hộp thư mới với một `recipient_id` lấy từ `search_inbox_recipients`. Nhập `subject` tối đa 255 ký tự và `message` dạng văn bản thuần. Có thể truyền cùng `course_id` đã dùng để tìm người nhận. |
 
 Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. Các công cụ liệt kê ngoài `list_discussion_entries` nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn. Để đọc trang thảo luận tiếp theo, truyền `next_cursor` vào `cursor` và giữ nguyên các tham số còn lại.
 
 Codex hỏi phê duyệt riêng trước mỗi lần nộp bài, đăng, sửa hoặc xóa bài thảo luận. Hãy kiểm tra môn học, mục cần thao tác và toàn bộ nội dung sẽ gửi. Lệnh xóa cần xác nhận rõ bài sẽ bị xóa.
+
+### Soạn tin trong Hộp thư
+
+Tìm người nhận bằng `search_inbox_recipients` với `query` là tên cần tìm. Nếu có nhiều người trùng tên, chọn môn học từ `list_courses` rồi tìm lại với `course_id`. Chọn một người trong kết quả tìm kiếm để gọi `send_inbox_message`. Nếu đã tìm theo môn học, dùng cùng `course_id` khi gửi. [API tìm người nhận](https://developerdocs.instructure.com/services/canvas/resources/search)
+
+Trước mỗi lần gửi, Codex trình bày tên và ID người nhận, môn học nếu có, tiêu đề `subject` và toàn bộ nội dung `message`, rồi chờ người dùng phê duyệt. Tin nhắn cần có tiêu đề tối đa 255 ký tự và nội dung văn bản thuần. [API Hộp thư](https://developerdocs.instructure.com/services/canvas/resources/conversations)
+
+Sau khi gửi, dùng liên kết trong kết quả để mở **Hộp thư → Đã gửi** trên UET-LMS. Nếu kết quả chưa xác định, kiểm tra **Đã gửi**. Chỉ xin phê duyệt gửi lại sau khi xác minh lần trước chưa gửi thành công.
 
 Canvas áp dụng quyền của tài khoản và có thể yêu cầu đăng bài đầu tiên trước khi cho đọc phản hồi. Hãy sửa bài có tệp đính kèm trên UET-LMS để giữ tệp vì API sửa nội dung có thể gỡ tệp cũ. UET-LMS cũng áp dụng các hình thức nộp bài mà giảng viên đã cho phép. [API nộp bài](https://developerdocs.instructure.com/services/canvas/resources/submissions#method.submissions.create) · [API thảo luận](https://developerdocs.instructure.com/services/canvas/resources/discussion_topics)

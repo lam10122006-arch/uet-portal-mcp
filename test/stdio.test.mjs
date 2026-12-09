@@ -30,18 +30,26 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'list_discussions',
       'open_token_setup',
       'post_discussion_reply',
+      'search_inbox_recipients',
+      'send_inbox_message',
       'submit_assignment',
       'update_discussion_entry',
     ])
     for (const tool of tools) {
-      const writes = ['submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry'].includes(tool.name)
+      const writes = ['submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry', 'send_inbox_message'].includes(tool.name)
       assert.equal(tool.annotations.readOnlyHint, !writes && tool.name !== 'open_token_setup')
       if (writes) {
         assert.equal(tool.annotations.idempotentHint, false)
-        assert.equal(tool.annotations.destructiveHint, tool.name !== 'post_discussion_reply')
+        assert.equal(tool.annotations.destructiveHint, !['post_discussion_reply', 'send_inbox_message'].includes(tool.name))
         assert.match(tool.description, /xin phép/)
+        assert.match(tool.description, /không tự thử lại/i)
       }
     }
+    const instructions = client.getInstructions()
+    assert.match(instructions, /search_inbox_recipients/)
+    assert.match(instructions, /send_inbox_message[^.]*tên và ID người nhận[^.]*môn học[^.]*tiêu đề[^.]*toàn bộ nội dung[^.]*xin phép/)
+    assert.match(instructions, /WRITE_OUTCOME_UNKNOWN/)
+    assert.match(instructions, /không tự thử lại/i)
     if (process.platform === 'win32') {
       const setup = await client.callTool({ name: 'open_token_setup', arguments: {} })
       assert.equal(JSON.parse(setup.content[0].text).code, 'TOKEN_ENVIRONMENT_ACTIVE')
@@ -57,6 +65,72 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     const courses = await client.callTool({ name: 'list_courses', arguments: {} })
     assert.equal(courses.structuredContent.items[0].name, 'Cấu trúc dữ liệu')
     assert.equal(courses.structuredContent.items[0].id, '9007199254740993')
+
+    for (const course_id of ['9007199254740993', undefined]) {
+      const recipients = await client.callTool({
+        name: 'search_inbox_recipients',
+        arguments: { query: '  Nguyễn Ánh 😀  ', ...(course_id ? { course_id } : {}), limit: course_id ? 7 : 2 },
+      })
+      assert.deepEqual(recipients.structuredContent, {
+        items: [
+          { id: '9007199254740997', name: 'Nguyễn Ánh 😀', course_roles: course_id ? ['TeacherEnrollment'] : [] },
+          { id: '502', name: 'Nguyễn Ánh dự phòng', course_roles: [] },
+        ],
+        has_more: Boolean(course_id),
+      })
+    }
+
+    for (const arguments_ of [
+      { query: '   ' }, { query: 'Nguyễn', course_id: 'course_9' },
+      { query: 'Nguyễn', limit: 0 }, { query: 'Nguyễn', extra: true },
+    ]) {
+      const invalidSearch = await client.callTool({ name: 'search_inbox_recipients', arguments: arguments_ })
+      assert.equal(invalidSearch.isError, true)
+      assert.match(invalidSearch.content[0].text, /Input validation error/)
+    }
+
+    const inboxText = {
+      subject: 'Trao đổi <tuần 1> & góp ý 😀',
+      message: '  <b>Chào cô Nguyễn Ánh</b> & "xin phép"\nDòng hai 😀\n  ',
+    }
+    for (const arguments_ of [
+      ...['0', '-1', '../9', 'group_9', 'course_9', '1,2', '1 2'].map((recipient_id) => ({ recipient_id })),
+      { recipient_id: ['501', '502'] }, { recipient_id: '501', course_id: 'course_9' },
+      { recipient_id: '501', subject: '' }, { recipient_id: '501', subject: '   ' },
+      { recipient_id: '501', subject: 'x'.repeat(256) }, { recipient_id: '501', message: '' },
+      { recipient_id: '501', message: '\n  ' }, { recipient_id: '501', body: 'không nhận trường lạ' },
+    ]) {
+      const invalidMessage = await client.callTool({
+        name: 'send_inbox_message', arguments: { ...inboxText, ...arguments_ },
+      })
+      assert.equal(invalidMessage.isError, true)
+      assert.match(invalidMessage.content[0].text, /Input validation error/)
+    }
+
+    const sentWithCourse = await client.callTool({
+      name: 'send_inbox_message',
+      arguments: { recipient_id: '501', course_id: '9007199254740993', ...inboxText },
+    })
+    assert.deepEqual(sentWithCourse.structuredContent, {
+      confirmed: true, recipient_id: '501', course_id: '9007199254740993', conversation_id: '9007199254740999',
+      url: 'https://portal.uet.vnu.edu.vn/conversations?scope=sent&id=9007199254740999',
+    })
+    for (const recipient_id of ['5403', '5500', '5501', '5502', '5503', '5504', '5505', '5506', '5507']) {
+      const failedSend = await client.callTool({
+        name: 'send_inbox_message', arguments: { recipient_id, ...inboxText },
+      })
+      assert.equal(failedSend.isError, true, recipient_id)
+      const failure = JSON.parse(failedSend.content[0].text)
+      assert.equal(failure.code, recipient_id === '5403' ? 'WRITE_DENIED' : 'WRITE_OUTCOME_UNKNOWN', recipient_id)
+      if (recipient_id === '5403') assert.equal(failure.http_status, 403)
+    }
+    const sentWithoutCourse = await client.callTool({
+      name: 'send_inbox_message', arguments: { recipient_id: 502, ...inboxText },
+    })
+    assert.deepEqual(sentWithoutCourse.structuredContent, {
+      confirmed: true, recipient_id: '502', conversation_id: '9007199254740999',
+      url: 'https://portal.uet.vnu.edu.vn/conversations?scope=sent&id=9007199254740999',
+    })
 
     const assignments = await client.callTool({
       name: 'list_assignments', arguments: { course_id: '9007199254740993' },

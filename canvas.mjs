@@ -90,6 +90,47 @@ export class CanvasApi {
     return this.#list('/api/v1/courses/' + courseId + '/discussion_topics', {}, limit)
   }
 
+  async searchInboxRecipients(query, courseId, limit) {
+    const filters = { search: query, type: 'user' }
+    if (courseId !== undefined) filters.context = 'course_' + courseId
+    const { items, has_more } = await this.#list('/api/v1/search/recipients', filters, limit)
+    return {
+      items: items.filter((recipient) => validId(recipient.id) &&
+        (typeof recipient.full_name === 'string' || typeof recipient.name === 'string')),
+      has_more,
+    }
+  }
+
+  async sendInboxMessage(recipientId, courseId, subject, message) {
+    const fields = {
+      'recipients[]': String(recipientId),
+      subject,
+      body: message,
+      force_new: 'true',
+      mode: 'sync',
+      group_conversation: 'false',
+    }
+    if (courseId !== undefined) fields.context_code = 'course_' + courseId
+    const [conversation] = await this.#write('POST', '/api/v1/conversations', fields, {
+      validate: (result) => {
+        const item = Array.isArray(result) && result.length === 1 ? result[0] : null
+        return validId(item?.id) && item.subject === subject &&
+          Array.isArray(item.audience) && item.audience.length === 1 &&
+          validId(item.audience[0]) && String(item.audience[0]) === String(recipientId)
+      },
+    })
+    const conversationId = String(conversation.id)
+    const inbox = new URL('/conversations', PORTAL_ORIGIN)
+    inbox.search = new URLSearchParams({ scope: 'sent', id: conversationId })
+    return {
+      confirmed: true,
+      ...(courseId === undefined ? {} : { course_id: String(courseId) }),
+      recipient_id: String(recipientId),
+      conversation_id: conversationId,
+      url: inbox.href,
+    }
+  }
+
   async discussionEntries(courseId, topicId, { rootEntryId, limit, cursor }) {
     const path = '/api/v1/courses/' + courseId + '/discussion_topics/' + topicId + '/entries' +
       (rootEntryId === undefined ? '' : '/' + rootEntryId + '/replies')
@@ -160,8 +201,8 @@ export class CanvasApi {
       throw new CanvasError('ENTRY_HAS_ATTACHMENT', 'Bài thảo luận có tệp đính kèm. Hãy sửa trực tiếp trên UET-LMS để giữ nguyên tệp.')
     }
     await this.#write('PUT', topicPath + '/entries/' + entryId, { message: plainTextHtml(message) }, {
-      expectedId: entryId,
       token,
+      validate: (result) => validId(result?.id) && String(result.id) === String(entryId),
     })
     return {
       confirmed: true,
@@ -184,7 +225,7 @@ export class CanvasApi {
     }
   }
 
-  async #write(method, path, fields, { expectedId, token = this.#token() } = {}) {
+  async #write(method, path, fields, { validate = (result) => validId(result?.id), token = this.#token() } = {}) {
     let response
     try {
       response = await this.fetch(new URL(path, PORTAL_ORIGIN), {
@@ -218,7 +259,7 @@ export class CanvasApi {
     } catch {
       throw unknownWriteOutcome(response.status)
     }
-    if (!validId(data?.id) || (expectedId !== undefined && String(data.id) !== String(expectedId))) {
+    if (!validate(data)) {
       throw unknownWriteOutcome(response.status)
     }
     return data

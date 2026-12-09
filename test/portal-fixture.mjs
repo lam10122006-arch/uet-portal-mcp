@@ -35,6 +35,8 @@ const topicPath = '/api/v1/courses/9007199254740993/discussion_topics/9'
 const rootId = '9007199254740995'
 const createdAt = '2026-12-09T08:00:00Z'
 const failedDeleteAttempts = new Map()
+const inboxAttempts = new Map()
+const inboxMessage = '  <b>Chào cô Nguyễn Ánh</b> & "xin phép"\nDòng hai 😀\n  '
 const entries = new Map([
   [rootId, { id: rootId, parent_id: null, user_name: 'Giảng viên', message: '<p>Câu hỏi tuần 1</p>', created_at: createdAt, updated_at: createdAt }],
   ['92', { id: '92', parent_id: rootId, user_name: 'Bạn học', message: '<p>Ý kiến ban đầu</p>' }],
@@ -77,6 +79,38 @@ globalThis.fetch = async (url, options) => {
   if (options.method === 'POST') {
     assert.equal(options.headers['Content-Type'], 'application/x-www-form-urlencoded;charset=UTF-8')
     const body = new URLSearchParams(options.body)
+    if (url.pathname === '/api/v1/conversations') {
+      const recipient = body.get('recipients[]')
+      const count = (inboxAttempts.get(recipient) ?? 0) + 1
+      inboxAttempts.set(recipient, count)
+      assert.equal(count, 1, 'Không được tự thử lại thao tác gửi Inbox')
+      assert.deepEqual([...body].sort(([left], [right]) => left.localeCompare(right)), [
+        ['body', inboxMessage],
+        ...(recipient === '501' ? [['context_code', 'course_9007199254740993']] : []),
+        ['force_new', 'true'], ['group_conversation', 'false'], ['mode', 'sync'],
+        ['recipients[]', recipient], ['subject', 'Trao đổi <tuần 1> & góp ý 😀'],
+      ].sort(([left], [right]) => left.localeCompare(right)))
+      assert.ok(['501', '502', '5403', '5500', '5501', '5502', '5503', '5504', '5505', '5506', '5507'].includes(recipient))
+      if (recipient === '5403') return Response.json({ message: 'Bị từ chối' }, { status: 403 })
+      if (recipient === '5500') throw new TypeError('Lỗi mạng giả lập sau khi gửi')
+      if (recipient === '5501') return new Response('không phải JSON', { status: 201 })
+      const conversation = {
+        id: '9007199254740999', audience: [recipient], subject: body.get('subject'),
+        participants: [{ id: recipient, name: 'Không trả lại thông tin riêng tư' }],
+        messages: [{ body: inboxMessage }],
+      }
+      if (recipient === '5502') conversation.audience = ['999']
+      if (recipient === '5503') conversation.audience.push('999')
+      if (recipient === '5504') conversation.subject = 'Sai tiêu đề'
+      if (recipient === '5507') conversation.id = 'course_9'
+      if (recipient === '502') {
+        for (const failedId of ['5403', '5500', '5501', '5502', '5503', '5504', '5505', '5506', '5507']) {
+          assert.equal(inboxAttempts.get(failedId), 1, 'Lỗi gửi phải dừng sau đúng một yêu cầu')
+        }
+      }
+      return Response.json(recipient === '5505' ? conversation
+        : recipient === '5506' ? [conversation, conversation] : [conversation], { status: 201 })
+    }
     if (url.pathname === '/api/v1/courses/9007199254740993/assignments/8/submissions') {
       assert.equal(body.get('submission[submission_type]'), 'online_text_entry')
       assert.equal(body.get('submission[body]'), '&lt;b&gt;Bài làm&lt;/b&gt;')
@@ -99,6 +133,32 @@ globalThis.fetch = async (url, options) => {
     assert.fail(`Endpoint ghi không có trong dữ liệu kiểm thử: ${url.pathname}`)
   }
   assert.equal(options.method, 'GET')
+
+  if (url.pathname === '/api/v1/search/recipients') {
+    assert.equal(url.searchParams.get('search'), 'Nguyễn Ánh 😀')
+    assert.equal(url.searchParams.get('type'), 'user')
+    const selectedCourse = url.searchParams.get('context')
+    assert.deepEqual([...url.searchParams.keys()].sort(), selectedCourse
+      ? ['context', 'per_page', 'search', 'type'] : ['per_page', 'search', 'type'])
+    assert.equal(url.searchParams.get('per_page'), selectedCourse ? '7' : '2')
+    if (selectedCourse) assert.equal(selectedCourse, 'course_9007199254740993')
+    const recipients = [
+      { id: 'course_9007199254740993', name: 'Cả môn', type: 'context' },
+      { id: 'group_6', name: 'Cả nhóm', type: 'context' },
+      {
+        id: '9007199254740997', full_name: 'Nguyễn Ánh 😀', name: 'Tên ngắn',
+        common_courses: { '9007199254740993': ['TeacherEnrollment'], '999': ['StudentEnrollment'] },
+        avatar_url: 'https://example.invalid/private.png', pronouns: 'riêng tư', email: 'private@example.invalid',
+      },
+      { id: 502, name: 'Nguyễn Ánh dự phòng', common_courses: { '999': ['StudentEnrollment'] } },
+      { id: 'course_7', name: 'Cả môn khác' },
+      { id: 'group_8', name: 'Nhóm khác' },
+      { id: 'course_9', name: 'Cả môn cuối' },
+    ]
+    const next = new URL(url)
+    next.searchParams.set('page', '2')
+    return Response.json(selectedCourse ? recipients : recipients.slice(2, 4), selectedCourse ? { headers: { Link: `<${next.href}>; rel="next"` } } : {})
+  }
 
   if (url.pathname === topicPath + '/entries') {
     const roots = [...entries.values()].filter((entry) => !entry.parent_id)
