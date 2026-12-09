@@ -29,6 +29,7 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'list_courses',
       'list_discussion_entries',
       'list_discussions',
+      'list_upcoming_assignments',
       'open_token_setup',
       'post_discussion_reply',
       'search_inbox_recipients',
@@ -377,6 +378,114 @@ test('list_course_members qua stdio giới hạn dữ liệu, bộ lọc và ph�
       assert.equal(failure.code, code, id)
       if (http_status) assert.equal(failure.http_status, http_status)
     }
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_upcoming_assignments qua stdio lọc bài chưa hoàn thành và đọc tiếp với cửa sổ mặc định', async () => {
+  const client = new Client({ name: 'uet-upcoming-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ['--import', fixtureUrl, serverPath], env: { UET_PORTAL_TOKEN: 'test-token' },
+  })
+  try {
+    await client.connect(transport)
+    const tool = (await client.listTools()).tools.find(({ name }) => name === 'list_upcoming_assignments')
+    assert.ok(tool, 'Cần công bố công cụ tổng hợp bài sắp đến hạn')
+    assert.equal(tool.annotations.readOnlyHint, true)
+    assert.equal(tool.outputSchema?.type, 'object')
+    assert.equal(tool.outputSchema.additionalProperties, false)
+    assert.deepEqual([...tool.outputSchema.required].sort(), ['start_at', 'end_at', 'items', 'has_more', 'next_cursor'].sort())
+    const itemSchema = tool.outputSchema.properties.items.items
+    assert.equal(itemSchema.additionalProperties, false)
+    assert.deepEqual([...itemSchema.required].sort(), ['id', 'course_id', 'course_name', 'name', 'due_at', 'url'].sort())
+
+    const before = Date.now()
+    const first = await client.callTool({ name: tool.name, arguments: {} })
+    const after = Date.now()
+    assert.notEqual(first.isError, true)
+    const { start_at, end_at, next_cursor } = first.structuredContent
+    assert.ok(Date.parse(start_at) >= before && Date.parse(start_at) <= after)
+    assert.equal(new Date(start_at).toISOString(), start_at)
+    assert.equal(new Date(end_at).toISOString(), end_at)
+    assert.equal(Date.parse(end_at) - Date.parse(start_at), 7 * 86_400_000)
+    const due = (hours) => new Date(Date.parse(start_at) + hours * 3_600_000).toISOString()
+    assert.equal(typeof next_cursor, 'string')
+    assert.ok(next_cursor.length > 0)
+    assert.deepEqual(first.structuredContent, {
+      start_at, end_at, items: [
+        { id: '81', course_id: '9007199254740993', course_name: 'Cấu trúc dữ liệu', name: 'Bài 81', due_at: due(1), url: 'https://portal.uet.vnu.edu.vn/courses/9007199254740993/assignments/81' },
+        { id: '82', course_id: '7', course_name: 'Toán rời rạc', name: 'Bài 82', due_at: due(2), url: 'https://portal.uet.vnu.edu.vn/courses/7/assignments/82' },
+      ], has_more: true, next_cursor,
+    })
+    assert.equal(first.content[0].text, JSON.stringify(first.structuredContent))
+    const second = await client.callTool({ name: tool.name, arguments: { cursor: next_cursor } })
+    assert.deepEqual(second.structuredContent, {
+      start_at, end_at,
+      items: [{ id: '83', course_id: '9007199254740993', course_name: null, name: 'Bài 83', due_at: due(3), url: 'https://portal.uet.vnu.edu.vn/courses/9007199254740993/assignments/83' }],
+      has_more: false, next_cursor: null,
+    })
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_upcoming_assignments giữ phạm vi môn và từ chối thay truy vấn khi đọc tiếp', async () => {
+  const client = new Client({ name: 'uet-upcoming-course-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ['--import', fixtureUrl, serverPath], env: { UET_PORTAL_TOKEN: 'test-token' },
+  })
+  const name = 'list_upcoming_assignments'
+  const query = { course_id: '9007199254740993', days: 3, limit: 2 }
+  try {
+    await client.connect(transport)
+    const first = await client.callTool({ name, arguments: query })
+    assert.notEqual(first.isError, true)
+    const { start_at, end_at, next_cursor } = first.structuredContent
+    assert.equal(Date.parse(end_at) - Date.parse(start_at), 3 * 86_400_000)
+    assert.deepEqual(first.structuredContent.items.map(({ id, course_id }) => ({ id, course_id })), [
+      { id: '81', course_id: '9007199254740993' },
+    ])
+    assert.equal(first.structuredContent.has_more, true)
+    for (const changed of [{ days: 4 }, { limit: 3 }, { course_id: '7' }]) {
+      const result = await client.callTool({ name, arguments: { ...query, cursor: next_cursor, ...changed } })
+      assert.equal(result.isError, true, JSON.stringify(changed))
+    }
+    const second = await client.callTool({ name, arguments: { ...query, cursor: next_cursor } })
+    assert.deepEqual(second.structuredContent, {
+      start_at, end_at,
+      items: [{ id: '83', course_id: '9007199254740993', course_name: null, name: 'Bài 83', due_at: new Date(Date.parse(start_at) + 10_800_000).toISOString(), url: 'https://portal.uet.vnu.edu.vn/courses/9007199254740993/assignments/83' }],
+      has_more: false, next_cursor: null,
+    })
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_upcoming_assignments kiểm tra đầu vào chặt và giữ lỗi giới hạn truy cập', async () => {
+  const client = new Client({ name: 'uet-upcoming-errors-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: ['--import', fixtureUrl, serverPath], env: { UET_PORTAL_TOKEN: 'test-token' },
+  })
+  const name = 'list_upcoming_assignments'
+  try {
+    await client.connect(transport)
+    for (const arguments_ of [
+      { extra: true }, { days: 0 }, { days: 31 }, { days: 1.5 }, { limit: 0 }, { limit: 51 },
+      { course_id: '../courses' }, { course_id: '0' }, { course_id: 0 }, { cursor: '' },
+    ]) {
+      const result = await client.callTool({ name, arguments: arguments_ })
+      assert.equal(result.isError, true, JSON.stringify(arguments_))
+      assert.match(result.content[0].text, /Input validation error/)
+    }
+    const invalidCursor = await client.callTool({ name, arguments: { cursor: 'mã tiếp tục không hợp lệ' } })
+    assert.equal(invalidCursor.isError, true)
+    const rateLimited = await client.callTool({ name, arguments: { course_id: 7429 } })
+    assert.equal(rateLimited.isError, true)
+    assert.deepEqual(JSON.parse(rateLimited.content[0].text), {
+      code: 'RATE_LIMITED', message: 'UET-LMS đang giới hạn số lượt truy cập. Thử lại sau.', http_status: 429,
+    })
+    assert.equal(rateLimited.structuredContent, undefined)
   } finally {
     await client.close()
   }

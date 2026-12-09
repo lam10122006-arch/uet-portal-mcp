@@ -114,6 +114,7 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `list_courses` | ID, mã, tên và thời gian môn học. Có thể lọc theo `enrollment_state`. |
 | `list_course_members` | Một trang thành viên theo `course_id`, gồm tên hiển thị, ID Canvas và vai trò nếu được cung cấp. Có thể lọc theo tên hoặc vai trò. |
 | `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
+| `list_upcoming_assignments` | Bài tập chưa hoàn thành sắp đến hạn trên các môn của tài khoản, theo thứ tự hạn nộp gần nhất. Gồm tên bài, môn, hạn nộp và liên kết Canvas. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
 | `list_discussions` | Tiêu đề, ID và liên kết các chủ đề thảo luận theo `course_id`. |
 | `list_discussion_entries` | Đọc một trang bài cấp đầu theo `course_id` và `topic_id`. Truyền `root_entry_id` để đọc các cấp phản hồi dưới bài đó. Nhận `limit` mặc định 25, tối đa 50. Mỗi mục có `parent_entry_id` để xác định bài được trả lời. |
@@ -124,9 +125,15 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `search_inbox_recipients` | Tìm người nhận Hộp thư bằng `query`. Có thể truyền `course_id` để phân biệt người trùng tên trong một môn học. |
 | `send_inbox_message` | Tạo cuộc hội thoại Hộp thư mới với một `recipient_id` lấy từ `search_inbox_recipients`. Nhập `subject` tối đa 255 ký tự và `message` dạng văn bản thuần. Có thể truyền cùng `course_id` đã dùng để tìm người nhận. |
 
-Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. `list_course_members` và `list_discussion_entries` đọc từng trang, mặc định 25 và tối đa 50 mục. Để đọc tiếp, truyền `next_cursor` khác `null` vào `cursor` và giữ nguyên các tham số còn lại. Các công cụ liệt kê khác nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn.
+Truyền `course_id` dưới dạng chuỗi ID từ `list_courses`. `list_course_members` và `list_discussion_entries` đọc từng trang, mặc định 25 và tối đa 50 mục. Để đọc tiếp, truyền `next_cursor` khác `null` vào `cursor` và giữ nguyên các tham số còn lại. Các công cụ liệt kê trả về danh sách tổng hợp nhận `limit` từ 1 đến 100 và trả `has_more` khi còn mục ngoài giới hạn.
 
 Codex hỏi phê duyệt riêng trước mỗi lần nộp bài, đăng, sửa hoặc xóa bài thảo luận. Hãy kiểm tra môn học, mục cần thao tác và toàn bộ nội dung sẽ gửi. Lệnh xóa cần xác nhận rõ bài sẽ bị xóa.
+
+### Bài tập sắp đến hạn
+
+Hỏi Codex “Tuần tới tôi còn bài nào phải nộp trên UET-LMS?”. `list_upcoming_assignments` đọc các mục loại bài tập (`assignment`) trong Planner cá nhân. Mặc định công cụ tìm trên tất cả môn từ lúc gọi tới 7 ngày sau. Có thể chọn `days` từ 1 đến 30 và lọc theo `course_id`. Hạn nộp và khoảng tra cứu được trả dưới dạng thời gian UTC. [API Planner Canvas](https://developerdocs.instructure.com/services/canvas/resources/planner#method.planner.index)
+
+`limit` là số mục tối đa trên một trang, mặc định 25 và tối đa 50. Khi `next_cursor` có giá trị, truyền riêng giá trị đó vào `cursor` để tiếp tục trong cùng khoảng tra cứu. Một trang có thể có ít bài hơn `limit` vì Planner còn chứa các loại mục khác.
 
 ### Xem thành viên lớp
 

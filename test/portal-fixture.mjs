@@ -36,6 +36,7 @@ const rootId = '9007199254740995'
 const createdAt = '2026-12-09T08:00:00Z'
 const failedDeleteAttempts = new Map()
 const inboxAttempts = new Map()
+const plannerQueries = new Map()
 const inboxMessage = '  <b>Chào cô Nguyễn Ánh</b> & "xin phép"\nDòng hai 😀\n  '
 const entries = new Map([
   [rootId, { id: rootId, parent_id: null, user_name: 'Giảng viên', message: '<p>Câu hỏi tuần 1</p>', created_at: createdAt, updated_at: createdAt }],
@@ -133,6 +134,71 @@ globalThis.fetch = async (url, options) => {
     assert.fail(`Endpoint ghi không có trong dữ liệu kiểm thử: ${url.pathname}`)
   }
   assert.equal(options.method, 'GET')
+
+  if (url.pathname === '/api/v1/planner/items') {
+    const scope = url.searchParams.get('context_codes[]')
+    const page = url.searchParams.get('page')
+    const size = url.searchParams.get('per_page')
+    assert.equal(options.headers.Accept, 'application/json+canvas-string-ids')
+    assert.equal(url.searchParams.get('filter'), 'incomplete_items')
+    assert.equal(url.searchParams.get('order'), 'asc')
+    assert.deepEqual([...url.searchParams.keys()].sort(), [
+      'start_date', 'end_date', 'filter', 'order', 'per_page',
+      ...(scope ? ['context_codes[]'] : []), ...(page ? ['page'] : []),
+    ].sort())
+    const start = url.searchParams.get('start_date')
+    const end = url.searchParams.get('end_date')
+    assert.equal(new Date(start).toISOString(), start)
+    assert.equal(new Date(end).toISOString(), end)
+    if (scope === 'course_7429') return Response.json({ message: 'Không trả lại chi tiết riêng tư' }, { status: 429 })
+    assert.equal(size, scope ? '2' : '25')
+    assert.equal(Date.parse(end) - Date.parse(start), (scope ? 3 : 7) * 86_400_000)
+    if (scope) assert.equal(scope, 'course_9007199254740993')
+    const key = scope ?? 'all'
+    if (!page) plannerQueries.set(key, { start, end, size })
+    else assert.deepEqual({ start, end, size }, plannerQueries.get(key), 'Mã tiếp tục phải giữ nguyên cửa sổ thời gian, phạm vi và cỡ trang')
+
+    const date = (offset) => new Date(Date.parse(start) + offset).toISOString()
+    const assignment = (id, courseId, offset, overrides = {}) => ({
+      plannable_type: 'assignment', plannable_id: id, course_id: courseId,
+      context_name: courseId === '7' ? 'Toán rời rạc' : 'Cấu trúc dữ liệu',
+      plannable_date: date(offset), html_url: 'https://untrusted.invalid/private',
+      plannable: { id: '999', title: 'Bài ' + id, due_at: '2000-01-01T00:00:00Z', description: 'Nội dung riêng tư' },
+      submissions: { submitted: false, excused: false, score: 9, grade: '9' },
+      ...overrides,
+    })
+    const next = (nativePage) => {
+      const target = new URL(url)
+      target.searchParams.set('page', nativePage)
+      // Link của Canvas không được phép thay thế bộ lọc đã chốt trong mã tiếp tục.
+      target.searchParams.set('filter', 'all')
+      target.searchParams.set('per_page', '50')
+      target.searchParams.set('start_date', '2000-01-01T00:00:00.000Z')
+      target.searchParams.set('context_codes[]', 'course_999')
+      return { headers: { Link: `<${target.href}>; rel="next"` } }
+    }
+    if (!page) {
+      return Response.json([
+        assignment('10', '9007199254740993', 1000, { plannable_type: 'quiz' }),
+        assignment('11', '9007199254740993', 2000, { planner_override: { marked_complete: true } }),
+      ], next('planner/two'))
+    }
+    if (page === 'planner/two') {
+      const valid = assignment('81', '9007199254740993', 3_600_000)
+      if (scope) return Response.json([valid, assignment('82', '7', 7_200_000)], next('planner+three'))
+      return Response.json([
+        valid, assignment('82', '7', 7_200_000),
+        assignment('12', '7', 3000, { submissions: { submitted: true } }),
+        assignment('13', '7', 4000, { submissions: { excused: true } }),
+        assignment('14', '7', 5000, { plannable_date: null }),
+        assignment('15', '7', 6000, { plannable_date: 'không phải ngày' }),
+        assignment('16', '7', -1),
+        assignment('17', '7', Date.parse(end) - Date.parse(start) + 1),
+      ], next('planner+three'))
+    }
+    assert.equal(page, 'planner+three')
+    return Response.json([assignment('83', '9007199254740993', 10_800_000, { context_name: null })])
+  }
 
   const membersMatch = /^\/api\/v1\/courses\/(9007199254740993|321|7403|771[1-4])\/users$/.exec(url.pathname)
   if (membersMatch) {
