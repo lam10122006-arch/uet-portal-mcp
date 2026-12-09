@@ -5,6 +5,7 @@
     [string] $ResultPath,
     [int] $TimeoutSeconds = 120,
     [switch] $RequireNoSystemNode,
+    [switch] $UseInstalledMcpCommand,
     [switch] $RunMcpTests
 )
 $ErrorActionPreference = 'Stop'
@@ -71,11 +72,11 @@ function ConvertTo-NativeArgument([string] $Value) {
     # Quy tắc trích dẫn argv của Windows, kể cả dấu gạch chéo cuối đường dẫn.
     return '"' + [regex]::Replace([regex]::Replace($Value, '(\\*)"', '$1$1\"'), '(\\+)$', '$1$1') + '"'
 }
-function New-TestProcess([string[]] $Arguments, [string] $Executable = $CodexPath) {
+function New-TestProcess([string[]] $Arguments, [string] $Executable = $CodexPath, [string] $Directory = $workDirectory) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Executable
     $info.Arguments = (($Arguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' ')
-    $info.WorkingDirectory = $workDirectory
+    $info.WorkingDirectory = $Directory
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardInput = $true
@@ -110,61 +111,83 @@ if ($version -ne 'codex-cli 0.144.4') { throw "Cần Codex CLI 0.144.4, thực t
 $null = Invoke-TestProgram -Arguments @('plugin', 'marketplace', 'add', $MarketplaceSource, '--json') -LogName 'marketplace-add'
 $installation = (Invoke-TestProgram -Arguments @('plugin', 'add', 'uet-portal-mcp@uet-portal', '--json') -LogName 'plugin-add') | ConvertFrom-Json
 if (-not $installation.installedPath) { throw 'Codex CLI không trả đường dẫn plugin đã cài.' }
+$cacheRoot = Join-Path $codexHome 'plugins/cache'
+$bundles = @(Get-ChildItem -LiteralPath $cacheRoot -Recurse -File -Filter 'uet-portal-mcp.cjs' | Where-Object { $_.Directory.Name -eq 'server' })
+if ($bundles.Count -ne 1) { throw 'Không xác định được duy nhất bundle trong plugin cache.' }
+$pluginRoot = Split-Path $bundles[0].Directory.FullName
+if ($pluginRoot -ine $installation.installedPath) { throw 'Bundle không thuộc plugin cache do CLI vừa cài.' }
 
-$process = New-TestProcess @('app-server')
+$protocol = 'app-server'
+if ($UseInstalledMcpCommand) {
+    # Server Core kiểm thử trực tiếp lệnh MCP trong manifest mà Codex vừa cài.
+    $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $pluginRoot '.mcp.json') | ConvertFrom-Json
+    $launch = $manifest.mcpServers.uet_portal
+    $executable = (Get-Command $launch.command -CommandType Application -ErrorAction Stop).Source
+    $childEnvironment.Remove('PROCESSOR_ARCHITECTURE')
+    $process = New-TestProcess -Arguments $launch.args -Executable $executable -Directory (Join-Path $pluginRoot $launch.cwd)
+    $protocol = 'mcp-stdio'
+} else {
+    $process = New-TestProcess @('app-server')
+}
 $stderrTask = $process.StandardError.ReadToEndAsync()
 $writer = [IO.StreamWriter]::new($process.StandardInput.BaseStream, $utf8, 1024, $true)
 $script:requestId = 0
 $script:pendingLine = $null
-function Invoke-AppServer([string] $Method, [hashtable] $Params) {
+function Invoke-TestRpc([string] $Method, [hashtable] $Params) {
     $script:requestId++
     $id = $script:requestId
-    $request = @{ id = $id; method = $Method; params = $Params } | ConvertTo-Json -Depth 30 -Compress
-    $writer.WriteLine($request)
+    $request = @{ id = $id; method = $Method; params = $Params }
+    if ($UseInstalledMcpCommand) { $request.jsonrpc = '2.0' }
+    $writer.WriteLine(($request | ConvertTo-Json -Depth 30 -Compress))
     $writer.Flush()
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     while ([DateTime]::UtcNow -lt $deadline) {
         if (-not $script:pendingLine) { $script:pendingLine = $process.StandardOutput.ReadLineAsync() }
         $remaining = [Math]::Max(1, [int] ($deadline - [DateTime]::UtcNow).TotalMilliseconds)
-        if (-not $script:pendingLine.Wait($remaining)) { throw "app-server hết thời gian ở $Method" }
+        if (-not $script:pendingLine.Wait($remaining)) { throw "$protocol hết thời gian ở $Method" }
         $line = $script:pendingLine.Result
         $script:pendingLine = $null
-        if ($null -eq $line) { throw "app-server đã dừng ở $Method" }
-        [IO.File]::AppendAllText((Join-Path $WorkingRoot 'app-server.jsonl'), $line + "`n", $utf8)
+        if ($null -eq $line) { throw "$protocol đã dừng ở $Method" }
+        [IO.File]::AppendAllText((Join-Path $WorkingRoot "$protocol.jsonl"), $line + "`n", $utf8)
         $response = ConvertFrom-Json $line
         if ($null -ne $response.id -and $response.id -eq $id) {
             if ($response.error) { throw ($Method + ': ' + ($response.error | ConvertTo-Json -Depth 15 -Compress)) }
             return $response.result
         }
-        if ($response.method -and $null -ne $response.id) { throw "app-server yêu cầu tương tác ngoài dự kiến: $($response.method)" }
+        if ($response.method -and $null -ne $response.id) { throw "$protocol yêu cầu tương tác ngoài dự kiến: $($response.method)" }
     }
-    throw "app-server hết thời gian ở $Method"
+    throw "$protocol hết thời gian ở $Method"
 }
 try {
-    $null = Invoke-AppServer 'initialize' @{ clientInfo = @{ name = 'uet-marketplace-e2e'; version = '1.0.0' }; capabilities = @{ experimentalApi = $true } }
-    $writer.WriteLine('{"method":"initialized"}')
-    $writer.Flush()
-    $servers = @()
-    $cursor = $null
-    do {
-        $params = @{ limit = 100; detail = 'toolsAndAuthOnly' }
-        if ($cursor) { $params.cursor = $cursor }
-        $page = Invoke-AppServer 'mcpServerStatus/list' $params
-        $servers += @($page.data)
-        $cursor = $page.nextCursor
-    } while ($cursor)
-    $uetServers = @($servers | Where-Object { $_.name -eq 'uet_portal' -or $_.name -match '(^|[/:._-])uet_portal$' })
-    if ($uetServers.Count -ne 1) { throw "Cần đúng một server UET; thực tế: $($servers.name -join ', ')" }
-    if ($servers.Count -ne 1) { throw 'Codex home cô lập vẫn nạp MCP ngoài UET.' }
-    $tools = @($uetServers[0].tools.PSObject.Properties.Value | ForEach-Object { $_.name })
+    $clientInfo = @{ name = 'uet-marketplace-e2e'; version = '1.0.0' }
+    if ($UseInstalledMcpCommand) {
+        $initialized = Invoke-TestRpc 'initialize' @{ clientInfo = $clientInfo; capabilities = @{}; protocolVersion = '2025-03-26' }
+        $serverName = $initialized.serverInfo.name
+        if ($serverName -ne 'uet-portal') { throw "Manifest đã cài mở sai MCP: $serverName" }
+        $writer.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+        $writer.Flush()
+        $tools = @((Invoke-TestRpc 'tools/list' @{}).tools | ForEach-Object { $_.name })
+    } else {
+        $null = Invoke-TestRpc 'initialize' @{ clientInfo = $clientInfo; capabilities = @{ experimentalApi = $true } }
+        $writer.WriteLine('{"method":"initialized"}')
+        $writer.Flush()
+        $servers = @()
+        $cursor = $null
+        do {
+            $params = @{ limit = 100; detail = 'toolsAndAuthOnly' }
+            if ($cursor) { $params.cursor = $cursor }
+            $page = Invoke-TestRpc 'mcpServerStatus/list' $params
+            $servers += @($page.data)
+            $cursor = $page.nextCursor
+        } while ($cursor)
+        $uetServers = @($servers | Where-Object { $_.name -eq 'uet_portal' -or $_.name -match '(^|[/:._-])uet_portal$' })
+        if ($uetServers.Count -ne 1 -or $servers.Count -ne 1) { throw "Cần đúng một server UET; thực tế: $($servers.name -join ', ')" }
+        $serverName = $uetServers[0].name
+        $tools = @($uetServers[0].tools.PSObject.Properties.Value | ForEach-Object { $_.name })
+    }
     foreach ($tool in @('open_token_setup', 'check_connection', 'list_upcoming_assignments')) {
         if ($tools -notcontains $tool) { throw "MCP không khởi tạo đủ công cụ: thiếu $tool; có $($tools -join ', ')" }
     }
-    $cacheRoot = Join-Path $codexHome 'plugins/cache'
-    $bundles = @(Get-ChildItem -LiteralPath $cacheRoot -Recurse -File -Filter 'uet-portal-mcp.cjs' | Where-Object { $_.Directory.Name -eq 'server' })
-    if ($bundles.Count -ne 1) { throw 'Không xác định được duy nhất bundle trong plugin cache.' }
-    $pluginRoot = Split-Path $bundles[0].Directory.FullName
-    if ($pluginRoot -ine $installation.installedPath) { throw 'Bundle không thuộc plugin cache do CLI vừa cài.' }
     $runtimeRoot = Join-Path $localData 'UET Portal MCP/runtime'
     $runtimes = @(Get-ChildItem -LiteralPath $runtimeRoot -Recurse -File -Filter node.exe)
     if ($runtimes.Count -ne 1) { throw 'Không xác định được duy nhất Node runtime đã giải nén.' }
@@ -180,7 +203,7 @@ try {
     $result = [ordered]@{
         passed = $true; codexVersion = $version; workingRoot = $WorkingRoot; codexHome = $codexHome
         localAppData = $localData; pluginRoot = $pluginRoot; serverPath = $bundles[0].FullName
-        nodePath = $runtimes[0].FullName; nodeProcessIds = @($loaded.Id); serverName = $uetServers[0].name
+        nodePath = $runtimes[0].FullName; nodeProcessIds = @($loaded.Id); serverName = $serverName; protocol = $protocol
         tools = $tools; pathWithoutNode = $childEnvironment['PATH']
     }
     $json = $result | ConvertTo-Json -Depth 15
@@ -191,6 +214,7 @@ try {
     $writer.Dispose()
     $process.StandardInput.Close()
     if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
-    [IO.File]::WriteAllText((Join-Path $WorkingRoot 'app-server.stderr.log'), $stderrTask.Result, $utf8)
+    [IO.File]::WriteAllText((Join-Path $WorkingRoot "$protocol.stderr.log"), $stderrTask.Result, $utf8)
+    if ($stderrTask.Result) { [Console]::Error.WriteLine($stderrTask.Result.TrimEnd()) }
     $process.Dispose()
 }

@@ -80,7 +80,7 @@ jobs:
             --mount "type=bind,source=$codexBin,target=C:\uet-codex,readonly" `
             $image powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
               -File C:\uet-repo\test\marketplace-windows-e2e.ps1 -CodexPath C:\uet-codex\codex.exe `
-              -MarketplaceSource C:\uet-repo -RequireNoSystemNode -RunMcpTests
+              -MarketplaceSource C:\uet-repo -RequireNoSystemNode -UseInstalledMcpCommand -RunMcpTests
           exit $LASTEXITCODE
 
       - name: Lưu gói plugin
