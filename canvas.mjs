@@ -27,7 +27,7 @@ export class CanvasApi {
   #token() {
     const token = this.loadToken().trim()
     if (!token) {
-      throw new CanvasError('TOKEN_REQUIRED', 'Cần thiết lập token Canvas cục bộ bằng set-uet-token.ps1 hoặc UET_PORTAL_TOKEN.')
+      throw new CanvasError('TOKEN_REQUIRED', 'Thiết lập token Canvas qua open_token_setup trên Windows hoặc biến UET_PORTAL_TOKEN.')
     }
     if (!/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
       throw new CanvasError('INVALID_TOKEN', 'Token Canvas có định dạng không hợp lệ.')

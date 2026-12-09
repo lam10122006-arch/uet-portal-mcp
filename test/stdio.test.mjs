@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/client'
@@ -23,17 +26,22 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'list_assignments',
       'list_courses',
       'list_discussions',
+      'open_token_setup',
       'post_discussion_reply',
       'submit_assignment',
     ])
     for (const tool of tools) {
       const writes = ['submit_assignment', 'post_discussion_reply'].includes(tool.name)
-      assert.equal(tool.annotations.readOnlyHint, !writes)
+      assert.equal(tool.annotations.readOnlyHint, !writes && tool.name !== 'open_token_setup')
       if (writes) {
         assert.equal(tool.annotations.idempotentHint, false)
         assert.equal(tool.annotations.destructiveHint, tool.name === 'submit_assignment')
         assert.match(tool.description, /xin phép/)
       }
+    }
+    if (process.platform === 'win32') {
+      const setup = await client.callTool({ name: 'open_token_setup', arguments: {} })
+      assert.equal(JSON.parse(setup.content[0].text).code, 'TOKEN_ENVIRONMENT_ACTIVE')
     }
 
     const check = await client.callTool({ name: 'check_connection', arguments: {} })
@@ -105,5 +113,47 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     assert.equal(invalid.isError, true)
   } finally {
     await client.close()
+  }
+})
+
+test('lưu token từ trang cài đặt và đọc lại bằng MCP trên Windows', { skip: process.platform !== 'win32' }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'uet-mcp-setup-test-'))
+  const tokenFile = join(directory, 'uet-portal.token')
+  const client = new Client({ name: 'uet-portal-setup-test', version: '1.0.0' })
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ['--import', fixtureUrl, serverPath],
+    env: { UET_PORTAL_TOKEN: '', UET_PORTAL_TOKEN_FILE: tokenFile },
+  })
+  try {
+    await client.connect(transport)
+    const before = await client.callTool({ name: 'check_connection', arguments: {} })
+    assert.equal(JSON.parse(before.content[0].text).code, 'TOKEN_REQUIRED')
+
+    for (let index = 0; index < 2; index += 1) {
+      const setup = await client.callTool({ name: 'open_token_setup', arguments: {} })
+      assert.ok(setup.structuredContent?.url, 'Cần nhận được liên kết thiết lập trên máy')
+      const url = new URL(setup.structuredContent.url)
+      assert.equal(url.hostname, '127.0.0.1')
+
+      const form = await fetch(url)
+      assert.equal(form.status, 200)
+      assert.match(await form.text(), /type="password"/i)
+      const result = await fetch(url, {
+        method: 'POST',
+        headers: { Origin: url.origin },
+        body: new URLSearchParams({ token: 'test-token' }),
+      })
+      assert.equal(result.status, 200)
+      assert.doesNotMatch(await result.text(), /test-token/)
+    }
+
+    assert.doesNotMatch(await readFile(tokenFile, 'utf8'), /test-token/)
+    const after = await client.callTool({ name: 'check_connection', arguments: {} })
+    assert.equal(after.structuredContent?.connected, true)
+  } finally {
+    await client.close()
+    await rm(tokenFile, { force: true })
+    await rmdir(directory)
   }
 })

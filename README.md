@@ -2,7 +2,26 @@
 
 Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, bài tập và thông báo, nộp bài hoặc đăng phản hồi trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
 
-## Kết nối trên Windows
+## Cài plugin từ GitHub trên Windows
+
+Cần Node.js 22.1 trở lên và Codex CLI có lệnh `codex plugin`. Plugin đi kèm bản chạy MCP. Nếu bạn chuyển từ bộ cài Windows hoặc cách đăng ký thủ công, chạy `codex mcp remove uet_portal` để bỏ mục đăng ký cũ trước khi cài plugin.
+
+```powershell
+codex plugin marketplace add lam10122006-arch/uet-portal-mcp --ref main
+codex plugin add uet-portal-mcp@uet-portal
+```
+
+Mở chat Codex mới và yêu cầu **“Mở trang nhập token UET”**. Mở liên kết `http://127.0.0.1` do công cụ `open_token_setup` trả về, nhập token Canvas và bấm **Lưu và kết nối**. Khi trang báo thành công, quay lại Codex và yêu cầu **“Liệt kê các môn học của tôi trên UET-LMS”**.
+
+Trang cài đặt dùng một liên kết tạm thời trên máy đang chạy Codex. Token được xác minh với UET-LMS và lưu bằng Windows DPAPI tại `%LOCALAPPDATA%\UET Portal MCP\uet-portal.token`. Plugin dùng cùng vị trí lưu token với bộ cài Windows.
+
+Cập nhật plugin từ GitHub bằng lệnh sau. [Lệnh marketplace của Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-plugin-marketplace)
+
+```powershell
+codex plugin marketplace upgrade uet-portal
+```
+
+## Bộ cài Windows
 
 Cài Node.js 22.1 trở lên và Codex CLI. Bộ cài đã được kiểm tra với Codex CLI 0.144.4.
 
@@ -65,6 +84,7 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | Tên | Dữ liệu trả về |
 | --- | --- |
 | `check_connection` | Trạng thái xác thực và tên tài khoản. |
+| `open_token_setup` | Liên kết mở trang nhập token cục bộ trên Windows. |
 | `list_courses` | ID, mã, tên và thời gian môn học. Có thể lọc theo `enrollment_state`. |
 | `list_assignments` | Tên bài tập, hạn nộp và liên kết Canvas theo `course_id`. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |

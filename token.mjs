@@ -1,13 +1,45 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { CanvasError } from './canvas.mjs'
+
+function tokenFilePath() {
+  const configured = process.env.UET_PORTAL_TOKEN_FILE?.trim()
+  if (configured) return resolve(configured)
+  if (process.platform !== 'win32') return undefined
+  const dataDirectory = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+  return join(dataDirectory, 'UET Portal MCP', 'uet-portal.token')
+}
+
+function runDpapi(input, operation) {
+  // Chỉ truyền token qua stdin của tiến trình PowerShell.
+  const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
+  const script = [
+    '$ErrorActionPreference = "Stop"',
+    'Import-Module (Join-Path $PSHOME "Modules/Microsoft.PowerShell.Security")',
+    '$value = [Console]::In.ReadToEnd()',
+    ...operation,
+  ].join('\n')
+  const encodedScript = Buffer.from(script, 'utf16le').toString('base64')
+  const result = spawnSync(powershell, [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript,
+  ], {
+    input,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 5000,
+    maxBuffer: 16_384,
+  })
+  return result.status === 0 ? result.stdout.trim() : ''
+}
 
 export function loadPortalToken() {
   const token = process.env.UET_PORTAL_TOKEN?.trim()
   if (token) return token
 
-  const tokenFile = process.env.UET_PORTAL_TOKEN_FILE
+  const tokenFile = tokenFilePath()
   if (!tokenFile) return ''
 
   let encrypted
@@ -21,27 +53,37 @@ export function loadPortalToken() {
     throw new CanvasError('TOKEN_FILE_ERROR', 'Tệp token Canvas cần được tạo bằng PowerShell trên Windows.')
   }
 
-  // DPAPI giải mã bằng quyền của tài khoản Windows hiện tại.
-  const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
-  const decryptionScript = [
-    '$ErrorActionPreference = "Stop"',
-    'Import-Module (Join-Path $PSHOME "Modules/Microsoft.PowerShell.Security")',
-    '$secure = ConvertTo-SecureString -String ([Console]::In.ReadToEnd())',
+  const decrypted = runDpapi(encrypted, [
+    '$secure = ConvertTo-SecureString -String $value',
     'try { [Console]::Out.Write([System.Net.NetworkCredential]::new("", $secure).Password) } finally { $secure.Dispose() }',
-  ].join('\n')
-  const encodedScript = Buffer.from(decryptionScript, 'utf16le').toString('base64')
-  const unprotected = spawnSync(powershell, [
-    '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript,
-  ], {
-    input: encrypted,
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 5000,
-    maxBuffer: 16_384,
-  })
-
-  if (unprotected.status !== 0 || !unprotected.stdout?.trim()) {
-    throw new CanvasError('TOKEN_FILE_ERROR', 'Không giải mã được token Canvas. Chạy lại set-uet-token.ps1 bằng tài khoản Windows chạy Codex.')
+  ])
+  if (!decrypted) {
+    throw new CanvasError('TOKEN_FILE_ERROR', 'Không giải mã được token Canvas. Thiết lập lại token bằng tài khoản Windows chạy Codex.')
   }
-  return unprotected.stdout.trim()
+  return decrypted
+}
+
+export function storePortalToken(token) {
+  if (process.platform !== 'win32') {
+    throw new CanvasError('PLATFORM_UNSUPPORTED', 'Trang nhập token hỗ trợ Windows. Cấu hình UET_PORTAL_TOKEN trên hệ điều hành này.')
+  }
+  const encrypted = runDpapi(token, [
+    '$secure = ConvertTo-SecureString -String $value -AsPlainText -Force',
+    'try { [Console]::Out.Write((ConvertFrom-SecureString -SecureString $secure)) } finally { $secure.Dispose() }',
+  ])
+  if (!encrypted) {
+    throw new CanvasError('TOKEN_FILE_ERROR', 'Không mã hóa được token Canvas cho tài khoản Windows này.')
+  }
+
+  const tokenFile = tokenFilePath()
+  const directory = dirname(tokenFile)
+  const temporaryFile = join(directory, 'uet-portal-' + randomUUID() + '.tmp')
+  try {
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(temporaryFile, encrypted, { encoding: 'ascii', flag: 'wx', mode: 0o600 })
+    renameSync(temporaryFile, tokenFile)
+  } catch {
+    try { rmSync(temporaryFile, { force: true }) } catch {}
+    throw new CanvasError('TOKEN_FILE_ERROR', 'Không lưu được token Canvas cục bộ.')
+  }
 }

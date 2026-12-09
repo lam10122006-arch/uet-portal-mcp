@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "uet_portal": {
+      "command": "node",
+      "args": ["server/uet-portal-mcp.cjs"],
+      "cwd": ".",
+      "tools": {
+        "submit_assignment": { "approval_mode": "prompt" },
+        "post_discussion_reply": { "approval_mode": "prompt" }
+      }
+    }
+  }
+}

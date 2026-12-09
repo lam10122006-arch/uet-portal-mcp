@@ -1,0 +1,20 @@
+{
+  "name": "uet-portal",
+  "interface": {
+    "displayName": "UET Portal"
+  },
+  "plugins": [
+    {
+      "name": "uet-portal-mcp",
+      "source": {
+        "source": "local",
+        "path": "./plugins/uet-portal-mcp"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
