@@ -23611,7 +23611,8 @@ function runDpapi(input, operation) {
     input,
     encoding: "utf8",
     windowsHide: true,
-    timeout: 5e3,
+    // Lần khởi động PowerShell đầu tiên trên runner Windows có thể mất hơn 5 giây.
+    timeout: 1e4,
     maxBuffer: 16384
   });
   return result.status === 0 ? result.stdout.trim() : "";
