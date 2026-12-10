@@ -1,6 +1,6 @@
 # UET Portal MCP
 
-Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, thành viên lớp, bài tập, thông báo và thảo luận, nộp bài, thao tác với phản hồi và soạn tin Hộp thư trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
+Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, thành viên lớp, bài tập, thông báo và thảo luận, nộp bài, thao tác với phản hồi và đọc hoặc gửi tin Hộp thư trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
 
 ## Cài plugin từ GitHub trên Windows
 
@@ -122,6 +122,8 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `post_discussion_reply` | Đăng phản hồi văn bản vào chủ đề theo `course_id` và `topic_id`. Truyền thêm `parent_entry_id` để trả lời một bài viết hoặc phản hồi cụ thể. |
 | `update_discussion_entry` | Sửa nội dung văn bản thuần bằng `message` của mục có `entry_id` trong `course_id`, `topic_id`. |
 | `delete_discussion_entry` | Xóa mục có `entry_id` trong `course_id`, `topic_id`. |
+| `list_inbox_conversations` | Đọc một trang cuộc hội thoại từ Hộp thư hoặc Đã gửi. Trả tiêu đề, người tham gia, trạng thái đọc và đoạn xem trước. |
+| `get_inbox_conversation` | Đọc các tin nhắn trong một cuộc hội thoại theo `conversation_id`, từ mới đến cũ. |
 | `search_inbox_recipients` | Tìm người nhận Hộp thư bằng `query`. Có thể truyền `course_id` để phân biệt người trùng tên trong một môn học. |
 | `send_inbox_message` | Tạo cuộc hội thoại Hộp thư mới với một `recipient_id` lấy từ `search_inbox_recipients`. Nhập `subject` tối đa 255 ký tự và `message` dạng văn bản thuần. Có thể truyền cùng `course_id` đã dùng để tìm người nhận. |
 
@@ -139,12 +141,18 @@ Hỏi Codex “Tuần tới tôi còn bài nào phải nộp trên UET-LMS?”. 
 
 Dùng `list_courses` để chọn môn học rồi gọi `list_course_members` với `course_id`. Có thể truyền một phần tên qua `query` hoặc lọc bằng `role` với giá trị `student` (sinh viên), `teacher` (giảng viên), `ta` (trợ giảng), `observer` (người quan sát) hoặc `designer` (người thiết kế khóa học). Canvas áp dụng quyền xem danh sách của tài khoản trong môn học. [API danh sách thành viên](https://developerdocs.instructure.com/services/canvas/resources/courses#method.courses.users)
 
+### Đọc Hộp thư và tin đã gửi
+
+Hỏi Codex “Mở những tin tôi vừa gửi qua UET Portal” hoặc “Liệt kê tin chưa đọc trên UET-LMS”. Dùng `list_inbox_conversations` với `scope` là `inbox` (mặc định), `sent`, `unread`, `starred` hoặc `archived`. Để đọc trang tiếp theo, truyền `next_cursor` vào `cursor` với cùng phạm vi và cỡ trang. [API Hộp thư Canvas](https://developerdocs.instructure.com/services/canvas/resources/conversations#method.conversations.index)
+
+Dùng ID từ danh sách hoặc từ kết quả gửi tin để gọi `get_inbox_conversation`. Công cụ mở cuộc hội thoại ở chế độ chỉ đọc, trả nội dung từ mới đến cũ, mặc định 10 tin và tối đa 20 tin mỗi lần. Để đọc tiếp, truyền `next_before_message_id` vào `before_message_id` với cùng `conversation_id`. [API đọc cuộc hội thoại Canvas](https://developerdocs.instructure.com/services/canvas/resources/conversations#method.conversations.show)
+
 ### Soạn tin trong Hộp thư
 
 Tìm người nhận bằng `search_inbox_recipients` với `query` là tên cần tìm. Nếu có nhiều người trùng tên, chọn môn học từ `list_courses` rồi tìm lại với `course_id`. Chọn một người trong kết quả tìm kiếm để gọi `send_inbox_message`. Nếu đã tìm theo môn học, dùng cùng `course_id` khi gửi. [API tìm người nhận](https://developerdocs.instructure.com/services/canvas/resources/search)
 
 Trước mỗi lần gửi, Codex trình bày tên và ID người nhận, môn học nếu có, tiêu đề `subject` và toàn bộ nội dung `message`, rồi chờ người dùng phê duyệt. Tin nhắn cần có tiêu đề tối đa 255 ký tự và nội dung văn bản thuần. [API Hộp thư](https://developerdocs.instructure.com/services/canvas/resources/conversations)
 
-Sau khi gửi, dùng liên kết trong kết quả để mở **Hộp thư → Đã gửi** trên UET-LMS. Nếu kết quả chưa xác định, kiểm tra **Đã gửi**. Chỉ xin phê duyệt gửi lại sau khi xác minh lần trước chưa gửi thành công.
+Sau khi gửi, có thể mở cuộc hội thoại bằng `get_inbox_conversation` hoặc dùng liên kết trong kết quả. Nếu kết quả chưa xác định, kiểm tra các cuộc hội thoại trong **Đã gửi** bằng `list_inbox_conversations` với `scope: sent`. Chỉ xin phê duyệt gửi lại sau khi xác minh lần trước chưa gửi thành công.
 
 Canvas áp dụng quyền của tài khoản và có thể yêu cầu đăng bài đầu tiên trước khi cho đọc phản hồi. Hãy sửa bài có tệp đính kèm trên UET-LMS để giữ tệp vì API sửa nội dung có thể gỡ tệp cũ. UET-LMS cũng áp dụng các hình thức nộp bài mà giảng viên đã cho phép. [API nộp bài](https://developerdocs.instructure.com/services/canvas/resources/submissions#method.submissions.create) · [API thảo luận](https://developerdocs.instructure.com/services/canvas/resources/discussion_topics)

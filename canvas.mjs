@@ -139,6 +139,28 @@ export class CanvasApi {
     return this.#list('/api/v1/courses/' + courseId + '/discussion_topics', {}, limit)
   }
 
+  inboxConversations(scope, limit, cursor) {
+    const filters = scope === 'inbox' ? {} : { scope }
+    return this.#readPage('/api/v1/conversations', filters, {
+      limit,
+      cursor,
+      validItem: (conversation) => validId(conversation.id),
+      invalidResponse: 'UET-LMS không trả về danh sách cuộc hội thoại hợp lệ.',
+    })
+  }
+
+  async inboxConversation(conversationId) {
+    const url = new URL('/api/v1/conversations/' + conversationId, PORTAL_ORIGIN)
+    // Canvas mặc định đánh dấu đã đọc khi mở cuộc hội thoại qua API.
+    url.searchParams.set('auto_mark_as_read', 'false')
+    const { data } = await this.#get(url, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
+    if (!validId(data?.id) || String(data.id) !== String(conversationId) ||
+        !Array.isArray(data.messages) || data.messages.some((message) => !validId(message?.id))) {
+      throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về đúng cuộc hội thoại và danh sách tin nhắn được yêu cầu.')
+    }
+    return data
+  }
+
   async searchInboxRecipients(query, courseId, limit) {
     const filters = { search: query, type: 'user' }
     if (courseId !== undefined) filters.context = 'course_' + courseId
@@ -169,14 +191,12 @@ export class CanvasApi {
       },
     })
     const conversationId = String(conversation.id)
-    const inbox = new URL('/conversations', PORTAL_ORIGIN)
-    inbox.search = new URLSearchParams({ scope: 'sent', id: conversationId })
     return {
       confirmed: true,
       ...(courseId === undefined ? {} : { course_id: String(courseId) }),
       recipient_id: String(recipientId),
       conversation_id: conversationId,
-      url: inbox.href,
+      url: inboxConversationUrl(conversationId, 'sent'),
     }
   }
 
@@ -367,6 +387,13 @@ export class CanvasApi {
 function validId(value) {
   return (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)) ||
     (Number.isSafeInteger(value) && value > 0)
+}
+
+export function inboxConversationUrl(conversationId, scope = 'inbox') {
+  const url = new URL('/conversations', PORTAL_ORIGIN)
+  if (scope !== 'inbox') url.searchParams.set('scope', scope)
+  url.searchParams.set('id', conversationId)
+  return url.href
 }
 
 function upcomingAssignment(item, requestedCourse, start, end) {
