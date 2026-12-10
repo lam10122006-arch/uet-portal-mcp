@@ -135,6 +135,59 @@ globalThis.fetch = async (url, options) => {
   }
   assert.equal(options.method, 'GET')
 
+  if (url.pathname === '/api/v1/conversations') {
+    const scope = url.searchParams.get('scope') ?? 'inbox'
+    const page = url.searchParams.get('page')
+    assert.ok(['inbox', 'sent', 'unread', 'starred', 'archived'].includes(scope))
+    assert.deepEqual([...url.searchParams.keys()].sort(), ['per_page', ...(scope === 'inbox' ? [] : ['scope']), ...(page ? ['page'] : [])].sort())
+    assert.equal(url.searchParams.get('per_page'), scope === 'inbox' ? '25' : '2')
+    if (page === 'denied') return Response.json({ message: 'Riêng tư' }, { status: 403 })
+    if (page === 'invalid-shape') return Response.json({ id: 701 })
+    if (page === 'invalid-id') return Response.json([{ id: 'course_9' }])
+    if (page === 'wrong-origin' || page === 'wrong-path') {
+      const next = page === 'wrong-origin'
+        ? 'https://untrusted.invalid/api/v1/conversations?page=2'
+        : 'https://portal.uet.vnu.edu.vn/api/v1/users/self/profile?page=2'
+      return Response.json([], { headers: { Link: `<${next}>; rel="next"` } })
+    }
+    if (page) {
+      assert.equal(page, 'inbox/next+page')
+      return Response.json([{ id: 702 }])
+    }
+    const next = new URL(url)
+    next.searchParams.set('page', 'inbox/next+page')
+    // Chỉ nhận page từ Link; không nhận bộ lọc hay cỡ trang bị thay thế.
+    next.searchParams.set('scope', scope === 'sent' ? 'archived' : 'sent')
+    next.searchParams.set('per_page', '50')
+    return Response.json([{
+      id: '9007199254740999', subject: 'Trao đổi học tập', workflow_state: 'unread', message_count: 3,
+      participants: [{ id: '9007199254740997', name: 'Nguyễn Ánh', email: 'private@example.invalid', avatar_url: 'https://private.invalid/avatar' }],
+      last_message: 'Tin gần nhất', last_message_at: '2026-12-09T15:00:00+07:00',
+      last_authored_message: 'Tin đã gửi', last_authored_message_at: '2026-12-09T14:00:00+07:00',
+      private: 'Không đưa vào kết quả',
+    }], { headers: { Link: `<${next.href}>; rel="next"` } })
+  }
+
+  const conversationMatch = /^\/api\/v1\/conversations\/(\d+)$/.exec(url.pathname)
+  if (conversationMatch) {
+    assert.deepEqual([...url.searchParams], [['auto_mark_as_read', 'false']], 'Đọc hội thoại không được đánh dấu đã đọc')
+    const id = conversationMatch[1]
+    if (id === '7403') return Response.json({ message: 'Riêng tư' }, { status: 403 })
+    if (id === '7711') return Response.json({ id: '999' })
+    if (id === '7712') return Response.json({ id, messages: 'sai kiểu' })
+    if (id === '702') return Response.json({ id, messages: [] })
+    if (id === '704') return Response.json({ id, last_authored_message_at: '2026-12-09T08:00:00Z', messages: [] })
+    return Response.json({
+      id, subject: 'Trao đổi học tập', workflow_state: id === '703' ? 'archived' : 'unread',
+      participants: [{ id: 501, name: 'Giảng viên', email: 'private@example.invalid' }],
+      messages: [
+        { id: '9007199254740998', author_id: '501', created_at: '2026-12-09T15:00:00+07:00', body: '<p>Tin mới 😀</p>', attachments: [{ id: 1, url: 'https://private.invalid/download' }] },
+        { id: 92, author_id: 42, created_at: '2026-12-09T07:00:00Z', body: 'Tin trước', attachments: [] },
+        { id: 91 },
+      ],
+    })
+  }
+
   if (url.pathname === '/api/v1/planner/items') {
     const scope = url.searchParams.get('context_codes[]')
     const page = url.searchParams.get('page')

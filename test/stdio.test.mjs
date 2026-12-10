@@ -23,12 +23,14 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
       'check_connection',
       'delete_discussion_entry',
+      'get_inbox_conversation',
       'list_announcements',
       'list_assignments',
       'list_course_members',
       'list_courses',
       'list_discussion_entries',
       'list_discussions',
+      'list_inbox_conversations',
       'list_upcoming_assignments',
       'open_token_setup',
       'post_discussion_reply',
@@ -67,6 +69,100 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     const courses = await client.callTool({ name: 'list_courses', arguments: {} })
     assert.equal(courses.structuredContent.items[0].name, 'Cấu trúc dữ liệu')
     assert.equal(courses.structuredContent.items[0].id, '9007199254740993')
+
+    for (const [name, fields, nestedField, nestedFields] of [
+      ['list_inbox_conversations', ['scope', 'items', 'has_more', 'next_cursor'], 'items', ['id', 'subject', 'participants', 'workflow_state', 'message_count', 'preview', 'preview_at', 'url']],
+      ['get_inbox_conversation', ['id', 'subject', 'participants', 'workflow_state', 'messages', 'has_more', 'next_before_message_id', 'url'], 'messages', ['id', 'author_id', 'created_at', 'body', 'attachment_count']],
+    ]) {
+      const tool = tools.find((tool) => tool.name === name)
+      assert.equal(tool.annotations.readOnlyHint, true)
+      assert.equal(tool.outputSchema?.type, 'object')
+      assert.equal(tool.outputSchema.additionalProperties, false)
+      assert.deepEqual([...tool.outputSchema.required].sort(), fields.sort())
+      const nested = tool.outputSchema.properties[nestedField].items
+      assert.equal(nested.additionalProperties, false)
+      assert.deepEqual([...nested.required].sort(), nestedFields.sort())
+    }
+
+    for (const scope of ['inbox', 'sent', 'unread', 'starred', 'archived']) {
+      const args = scope === 'inbox' ? {} : { scope, limit: 2 }
+      const listed = await client.callTool({ name: 'list_inbox_conversations', arguments: args })
+      const baseUrl = 'https://portal.uet.vnu.edu.vn/conversations?'
+      assert.deepEqual(listed.structuredContent, {
+        scope,
+        items: [{
+          id: '9007199254740999', subject: 'Trao đổi học tập',
+          participants: [{ id: '9007199254740997', name: 'Nguyễn Ánh' }],
+          workflow_state: 'unread', message_count: 3,
+          preview: scope === 'sent' ? 'Tin đã gửi' : 'Tin gần nhất',
+          preview_at: scope === 'sent' ? '2026-12-09T07:00:00.000Z' : '2026-12-09T08:00:00.000Z',
+          url: baseUrl + (scope === 'inbox' ? '' : `scope=${scope}&`) + 'id=9007199254740999',
+        }], has_more: true, next_cursor: 'inbox/next+page',
+      })
+      const continued = await client.callTool({
+        name: 'list_inbox_conversations', arguments: { ...args, cursor: listed.structuredContent.next_cursor },
+      })
+      assert.deepEqual(continued.structuredContent, {
+        scope, items: [{ id: '702', subject: null, participants: [], workflow_state: null,
+          message_count: null, preview: null, preview_at: null,
+          url: baseUrl + (scope === 'inbox' ? '' : `scope=${scope}&`) + 'id=702' }],
+        has_more: false, next_cursor: null,
+      })
+    }
+
+    const thread = await client.callTool({ name: 'get_inbox_conversation', arguments: { conversation_id: '9007199254740999', limit: 2 } })
+    assert.deepEqual(thread.structuredContent, {
+      id: '9007199254740999', subject: 'Trao đổi học tập', participants: [{ id: '501', name: 'Giảng viên' }], workflow_state: 'unread',
+      messages: [
+        { id: '9007199254740998', author_id: '501', created_at: '2026-12-09T08:00:00.000Z', body: '<p>Tin mới 😀</p>', attachment_count: 1 },
+        { id: '92', author_id: '42', created_at: '2026-12-09T07:00:00.000Z', body: 'Tin trước', attachment_count: 0 },
+      ], has_more: true, next_before_message_id: '92',
+      url: 'https://portal.uet.vnu.edu.vn/conversations?id=9007199254740999',
+    })
+    const older = await client.callTool({ name: 'get_inbox_conversation', arguments: { conversation_id: '9007199254740999', limit: 2, before_message_id: thread.structuredContent.next_before_message_id } })
+    assert.deepEqual(older.structuredContent.messages, [{ id: '91', author_id: null, created_at: null, body: null, attachment_count: 0 }])
+    assert.equal(older.structuredContent.has_more, false)
+    assert.equal(older.structuredContent.next_before_message_id, null)
+    const minimal = await client.callTool({ name: 'get_inbox_conversation', arguments: { conversation_id: 702 } })
+    assert.deepEqual(minimal.structuredContent, {
+      id: '702', subject: null, participants: [], workflow_state: null, messages: [], has_more: false,
+      next_before_message_id: null, url: 'https://portal.uet.vnu.edu.vn/conversations?id=702',
+    })
+    const archived = await client.callTool({ name: 'get_inbox_conversation', arguments: { conversation_id: '703' } })
+    assert.equal(archived.structuredContent.url, 'https://portal.uet.vnu.edu.vn/conversations?scope=archived&id=703')
+    const sentOnly = await client.callTool({ name: 'get_inbox_conversation', arguments: { conversation_id: '704' } })
+    assert.equal(sentOnly.structuredContent.url, 'https://portal.uet.vnu.edu.vn/conversations?scope=sent&id=704')
+    for (const [cursor, code, httpStatus] of [
+      ['denied', 'FORBIDDEN', 403],
+      ['invalid-shape', 'INVALID_RESPONSE'], ['invalid-id', 'INVALID_RESPONSE'],
+      ['wrong-origin', 'INVALID_PAGINATION'], ['wrong-path', 'INVALID_PAGINATION'],
+    ]) {
+      const failure = await client.callTool({ name: 'list_inbox_conversations', arguments: { cursor } })
+      assert.equal(failure.isError, true, cursor)
+      const error = JSON.parse(failure.content[0].text)
+      assert.equal(error.code, code, cursor)
+      assert.equal(error.http_status, httpStatus)
+      assert.doesNotMatch(JSON.stringify(failure), /Riêng tư/)
+    }
+    for (const [arguments_, code] of [
+      [{ conversation_id: '703', before_message_id: '999' }, 'INVALID_CURSOR'],
+      [{ conversation_id: '7711' }, 'INVALID_RESPONSE'], [{ conversation_id: '7712' }, 'INVALID_RESPONSE'],
+      [{ conversation_id: '7403' }, 'FORBIDDEN'],
+    ]) {
+      const failure = await client.callTool({ name: 'get_inbox_conversation', arguments: arguments_ })
+      assert.equal(failure.isError, true)
+      assert.equal(JSON.parse(failure.content[0].text).code, code)
+    }
+    for (const [name, badArguments] of [
+      ['list_inbox_conversations', [{ scope: 'all' }, { limit: 0 }, { limit: 51 }, { cursor: '' }, { extra: true }]],
+      ['get_inbox_conversation', [{}, { conversation_id: '../9' }, { conversation_id: 0 }, { conversation_id: '703', limit: 21 }, { conversation_id: '703', before_message_id: 'group_9' }, { conversation_id: '703', auto_mark_as_read: true }]],
+    ]) {
+      for (const arguments_ of badArguments) {
+        const failure = await client.callTool({ name, arguments: arguments_ })
+        assert.equal(failure.isError, true)
+        assert.match(failure.content[0].text, /Input validation error/)
+      }
+    }
 
     for (const course_id of ['9007199254740993', undefined]) {
       const recipients = await client.callTool({
