@@ -75,7 +75,7 @@ jobs:
           $codexBin = Split-Path -Parent (Get-Command codex.exe -ErrorAction Stop).Source
           docker pull $image
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          docker run --rm --isolation=process `
+          docker run --rm --interactive --isolation=process `
             --mount "type=bind,source=$env:GITHUB_WORKSPACE,target=C:\uet-repo,readonly" `
             --mount "type=bind,source=$codexBin,target=C:\uet-codex,readonly" `
             $image powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
