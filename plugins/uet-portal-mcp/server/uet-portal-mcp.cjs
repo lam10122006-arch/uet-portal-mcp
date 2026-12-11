@@ -23920,7 +23920,7 @@ function createServer2() {
     saveToken: storePortalToken
   });
   const server = new McpServer(
-    { name: "uet-portal", version: "1.1.0" },
+    { name: "uet-portal", version: "1.2.0" },
     { instructions: [
       "Khi \u0111\u01B0\u1EE3c y\xEAu c\u1EA7u thi\u1EBFt l\u1EADp token tr\xEAn Windows, g\u1ECDi open_token_setup v\xE0 g\u1EEDi li\xEAn k\u1EBFt \u0111\u1EC3 ng\u01B0\u1EDDi d\xF9ng t\u1EF1 nh\u1EADp trong tr\xECnh duy\u1EC7t.",
       "D\xF9ng list_courses \u0111\u1EC3 l\u1EA5y course_id, list_assignments \u0111\u1EC3 l\u1EA5y assignment_id, list_discussions \u0111\u1EC3 l\u1EA5y topic_id v\xE0 list_discussion_entries \u0111\u1EC3 l\u1EA5y ID b\xE0i \u0111\u0103ng.",
