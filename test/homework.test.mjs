@@ -82,6 +82,32 @@ test('chuyển tài khoản, tắt và bật lại không kích hoạt lịch c�
   assert.equal(h.calls.length, 0)
 })
 
+test('hủy rồi duyệt lại cùng nội dung cấp mã mới, lịch cũ không thể nộp', async t => {
+  const h = fixture(t)
+  const old = await h.ready()
+  h.cancel(old)
+  await assert.rejects(h.arm({ ...draft, approval:old }), { code:'HOMEWORK_CHANGED' })
+  const { approval } = await h.preview(draft)
+  assert.notEqual(approval, old)
+  await h.arm({ ...draft, approval })
+  h.set(runAt)
+  assert.equal(await h.run(old), 'inactive')
+  assert.equal(await h.run(approval), 'submitted')
+  assert.equal(h.calls.length, 1)
+})
+
+test('tắt rồi bật lại bắt buộc nhận lại thư và duyệt mới ngay cả khi chưa tạo lịch', async t => {
+  const h = fixture(t)
+  h.configure(true)
+  await h.record(notice)
+  const { approval } = await h.preview(draft)
+  h.configure(false)
+  h.configure(true)
+  await h.record(notice)
+  await assert.rejects(h.arm({ ...draft, approval }), { code:'HOMEWORK_CHANGED' })
+  assert.equal(h.scheduled.length, 0)
+})
+
 test('người dùng hủy trong khi đang kiểm tra Portal', async t => {
   const h = fixture(t)
   const key = await h.ready()
@@ -142,6 +168,10 @@ test('không kích hoạt khi Windows không xác nhận lịch', async t => {
   h.set(runAt)
   assert.equal(await service.run(approval), 'inactive')
   assert.equal(service.settings().plans[0].status, 'registration_failed')
+  h.set(runAt - 60000)
+  const renewed = await h.preview(draft)
+  assert.notEqual(renewed.approval, approval)
+  assert.equal((await h.arm({ ...draft, approval:renewed.approval })).status, 'scheduled')
 })
 
 test('Windows DPAPI khôi phục nguyên văn bản tiếng Việt dài', { skip:process.platform !== 'win32' }, () => {

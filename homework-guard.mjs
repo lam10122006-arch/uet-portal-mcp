@@ -80,13 +80,13 @@ function normalizedBody(assignment, body) {
 }
 
 // Caller kiểm tra lại khả năng nộp theo giờ hiện tại trước khi xem trước và trước mỗi lần gửi.
-export function makePreview(assignment, accountId, body) {
+export function makePreview(assignment, accountId, body, approvalScope = '') {
   if (checkEligibility(assignment, accountId, timestamp(assignment?.unlock_at))) throw invalidPreview()
   const cleanBody = normalizedBody(assignment, body)
   const course_id = String(assignment.course_id)
   const assignment_id = String(assignment.id)
   const details = {
-    account_id: String(accountId), course_id, assignment_id, name: assignment.name,
+    account_id: String(accountId), course_id, assignment_id, name: assignment.name, approvalScope,
     due_at: assignment.due_at, unlock_at: assignment.unlock_at, lock_at: assignment.lock_at ?? null,
     updated_at: assignment.updated_at ?? null, description: assignment.description ?? null,
     submission_types: assignment.submission_types, allowed_extensions: assignment.allowed_extensions ?? null,

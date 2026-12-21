@@ -21,8 +21,10 @@ export async function scheduleWindowsJob({ accountId, approval, runAt, dir }) {
     throw new CanvasError('INVALID_HOMEWORK_SCHEDULE', 'Thông tin hẹn nộp hoặc thời điểm không hợp lệ.')
   }
   try {
-    const expected = resolve(process.env.LOCALAPPDATA, 'UET Portal MCP', 'homework', accountId)
-    if (resolve(dir).toLowerCase() !== expected.toLowerCase() ||
+    // Windows có thể trả tên 8.3 cho thư mục hồ sơ. Chuẩn hóa gốc trước khi kiểm tra thư mục con.
+    const parts = ['UET Portal MCP', 'homework', accountId]
+    const expected = resolve(await realpath(process.env.LOCALAPPDATA), ...parts)
+    if (resolve(dir).toLowerCase() !== resolve(process.env.LOCALAPPDATA, ...parts).toLowerCase() ||
         (await realpath(dir)).toLowerCase() !== expected.toLowerCase()) throw scheduleError()
     const bundle = fileURLToPath(import.meta.url)
     if (basename(bundle) !== 'uet-portal-mcp.cjs') {

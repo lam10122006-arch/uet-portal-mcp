@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
 import { createRequire } from 'node:module'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -72,7 +72,7 @@ test('kiểm tra tham số, sao bundle ổn định và xác minh đúng lịch 
   assert.equal(calls, 0)
   assert.deepEqual(await schedule(input), { task_name: taskName, run_at: runAt })
   const stable = argsSeen[argsSeen.indexOf('-Bundle') + 1]
-  assert.equal(stable.startsWith(join(dir, 'runtime')), true)
+  assert.equal(stable.startsWith(join(await realpath(dir), 'runtime')), true)
   assert.equal(await readFile(stable, 'utf8'), await readFile(outfile, 'utf8'))
   await schedule(input)
   assert.equal(calls, 2)
@@ -84,6 +84,22 @@ test('kiểm tra tham số, sao bundle ổn định và xác minh đúng lịch 
   await assert.rejects(schedule(input), { code: 'HOMEWORK_SCHEDULE_FAILED' })
   fake.mock.mockImplementation(() => ({ status: null, error: new Error('timeout'), stdout: '' }))
   await assert.rejects(schedule(input), { code: 'HOMEWORK_SCHEDULE_FAILED' })
+})
+
+test('chấp nhận bí danh của LOCALAPPDATA nhưng chặn chuyển hướng thư mục tài khoản', winOnly, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'uet-schedule-alias-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const actual = join(root, 'user profile')
+  const alias = join(root, 'profile')
+  await mkdir(actual)
+  await symlink(actual, alias, 'junction')
+  temporaryEnv(t, 'LOCALAPPDATA', alias)
+  const dir = join(alias, 'UET Portal MCP', 'homework', accountId)
+  await mkdir(dir, { recursive: true })
+  await assert.rejects(scheduleWindowsJob({ accountId, approval, runAt: future(), dir }), { code: 'HOMEWORK_BUNDLE_REQUIRED' })
+  const another = join(alias, 'UET Portal MCP', 'homework', '43')
+  await symlink(join(actual, 'UET Portal MCP', 'homework', accountId), another, 'junction')
+  await assert.rejects(scheduleWindowsJob({ accountId:'43', approval, runAt: future(), dir:another }), { code: 'HOMEWORK_SCHEDULE_FAILED' })
 })
 
 test('PowerShell dựng mốc một lần và CLI đúng account, không đăng ký khi xem trước', winOnly, async t => {

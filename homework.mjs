@@ -10,6 +10,7 @@ import { scheduleWindowsJob } from './homework-scheduler.mjs'
 const fail = (code, message) => { throw new CanvasError(code, message) }
 const validId = value => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)
 const active = plan => plan.status === 'scheduled' || plan.status === 'registering'
+const neverSent = plan => ['cancelled', 'skipped', 'registration_failed'].includes(plan.status)
 
 function accountStore(dir) {
   const file = join(dir, 'state.json')
@@ -83,6 +84,7 @@ export function createHomework({
   const settings = () => publicSettings(store.read(), now())
   function configure(enabled) {
     return store.update(state => {
+      if (enabled && !state.enabled) state.generation = randomUUID()
       state.enabled = enabled === true
       if (!state.enabled) {
         state.receipts = []
@@ -136,9 +138,12 @@ export function createHomework({
     })
   }
 
-  function checkedPreview(a, body) {
-    if (reason(a, store.read())) fail('HOMEWORK_NOT_ELIGIBLE', 'Bài chưa đủ điều kiện hoặc chưa xác nhận đã gửi email nhắc hạn.')
-    return makePreview(a, accountId, body)
+  function checkedPreview(a, body, state = store.read()) {
+    if (reason(a, state)) fail('HOMEWORK_NOT_ELIGIBLE', 'Bài chưa đủ điều kiện hoặc chưa xác nhận đã gửi email nhắc hạn.')
+    // Mã cũ không được kích hoạt lại khi hủy lịch, kể cả khi duyệt lại nguyên văn bản cũ.
+    const revision = state.plans.filter(p => neverSent(p) &&
+      p.course_id === String(a.course_id) && p.assignment_id === String(a.id)).length
+    return makePreview(a, accountId, body, state.generation + ':' + revision)
   }
 
   async function preview(target) {
@@ -147,7 +152,8 @@ export function createHomework({
   }
 
   async function arm(target) {
-    const proposal = await preview(target)
+    const a = await read(target)
+    const proposal = checkedPreview(a, target.text === undefined ? { url: target.url } : { text: target.text })
     verifyPlan(proposal, target.approval)
     const { approval, body, run_at, due_at, course_id, assignment_id } = proposal
     if (Date.parse(run_at) <= now()) fail('HOMEWORK_TOO_LATE', 'Đã vào 5 phút cuối. Hãy tự kiểm tra và nộp trực tiếp.')
@@ -156,12 +162,9 @@ export function createHomework({
     }
     const sealed = seal(body)
     store.update(state => {
-      requireEnabled(state)
-      if (!state.receipts.some(r => matches(r, { course_id, id: assignment_id, due_at }))) {
-        fail('INVALID_HOMEWORK_NOTICE', 'Không còn xác nhận email cho hạn nộp này.')
-      }
-      if (state.plans.some(p => p.approval === approval || (p.course_id === course_id && p.assignment_id === assignment_id &&
-          !['cancelled', 'skipped', 'registration_failed'].includes(p.status)))) {
+      verifyPlan(checkedPreview(a, body, state), approval)
+      if (state.plans.some(p => p.approval === approval ||
+          (p.course_id === course_id && p.assignment_id === assignment_id && !neverSent(p)))) {
         fail('HOMEWORK_DUPLICATE', 'Bài đã có lịch hoặc đã thử nộp. Kiểm tra trạng thái trước khi tiếp tục.')
       }
       state.plans.push({ approval, sealed, course_id, assignment_id, run_at, due_at, status: 'registering' })

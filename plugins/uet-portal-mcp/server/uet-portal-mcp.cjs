@@ -64421,7 +64421,7 @@ function normalizedBody(assignment, body) {
   }
   throw invalidPreview();
 }
-function makePreview(assignment, accountId, body) {
+function makePreview(assignment, accountId, body, approvalScope = "") {
   if (checkEligibility(assignment, accountId, timestamp(assignment?.unlock_at))) throw invalidPreview();
   const cleanBody = normalizedBody(assignment, body);
   const course_id = String(assignment.course_id);
@@ -64431,6 +64431,7 @@ function makePreview(assignment, accountId, body) {
     course_id,
     assignment_id,
     name: assignment.name,
+    approvalScope,
     due_at: assignment.due_at,
     unlock_at: assignment.unlock_at,
     lock_at: assignment.lock_at ?? null,
@@ -64470,8 +64471,9 @@ async function scheduleWindowsJob({ accountId, approval, runAt, dir }) {
     throw new CanvasError("INVALID_HOMEWORK_SCHEDULE", "Th\xF4ng tin h\u1EB9n n\u1ED9p ho\u1EB7c th\u1EDDi \u0111i\u1EC3m kh\xF4ng h\u1EE3p l\u1EC7.");
   }
   try {
-    const expected = (0, import_node_path2.resolve)(process.env.LOCALAPPDATA, "UET Portal MCP", "homework", accountId);
-    if ((0, import_node_path2.resolve)(dir).toLowerCase() !== expected.toLowerCase() || (await (0, import_promises.realpath)(dir)).toLowerCase() !== expected.toLowerCase()) throw scheduleError();
+    const parts = ["UET Portal MCP", "homework", accountId];
+    const expected = (0, import_node_path2.resolve)(await (0, import_promises.realpath)(process.env.LOCALAPPDATA), ...parts);
+    if ((0, import_node_path2.resolve)(dir).toLowerCase() !== (0, import_node_path2.resolve)(process.env.LOCALAPPDATA, ...parts).toLowerCase() || (await (0, import_promises.realpath)(dir)).toLowerCase() !== expected.toLowerCase()) throw scheduleError();
     const bundle = (0, import_node_url.fileURLToPath)(uetBundleUrl);
     if ((0, import_node_path2.basename)(bundle) !== "uet-portal-mcp.cjs") {
       throw new CanvasError("HOMEWORK_BUNDLE_REQUIRED", "H\u1EB9n n\u1ED9p b\xE0i c\u1EA7n b\u1EA3n plugin Windows \u0111\xE3 \u0111\xF3ng g\xF3i.");
@@ -64530,6 +64532,7 @@ var fail = (code, message) => {
 };
 var validId3 = (value) => typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);
 var active = (plan) => plan.status === "scheduled" || plan.status === "registering";
+var neverSent = (plan) => ["cancelled", "skipped", "registration_failed"].includes(plan.status);
 function accountStore(dir) {
   const file = (0, import_node_path3.join)(dir, "state.json");
   const lock = (0, import_node_path3.join)(dir, "state.lock");
@@ -64601,6 +64604,7 @@ function createHomework({
   const settings = () => publicSettings(store.read(), now());
   function configure(enabled) {
     return store.update((state) => {
+      if (enabled && !state.enabled) state.generation = (0, import_node_crypto5.randomUUID)();
       state.enabled = enabled === true;
       if (!state.enabled) {
         state.receipts = [];
@@ -64653,16 +64657,18 @@ function createHomework({
       return { recorded: true };
     });
   }
-  function checkedPreview(a2, body) {
-    if (reason(a2, store.read())) fail("HOMEWORK_NOT_ELIGIBLE", "B\xE0i ch\u01B0a \u0111\u1EE7 \u0111i\u1EC1u ki\u1EC7n ho\u1EB7c ch\u01B0a x\xE1c nh\u1EADn \u0111\xE3 g\u1EEDi email nh\u1EAFc h\u1EA1n.");
-    return makePreview(a2, accountId, body);
+  function checkedPreview(a2, body, state = store.read()) {
+    if (reason(a2, state)) fail("HOMEWORK_NOT_ELIGIBLE", "B\xE0i ch\u01B0a \u0111\u1EE7 \u0111i\u1EC1u ki\u1EC7n ho\u1EB7c ch\u01B0a x\xE1c nh\u1EADn \u0111\xE3 g\u1EEDi email nh\u1EAFc h\u1EA1n.");
+    const revision = state.plans.filter((p) => neverSent(p) && p.course_id === String(a2.course_id) && p.assignment_id === String(a2.id)).length;
+    return makePreview(a2, accountId, body, state.generation + ":" + revision);
   }
   async function preview(target) {
     const a2 = await read(target);
     return checkedPreview(a2, target.text === void 0 ? { url: target.url } : { text: target.text });
   }
   async function arm(target) {
-    const proposal = await preview(target);
+    const a2 = await read(target);
+    const proposal = checkedPreview(a2, target.text === void 0 ? { url: target.url } : { text: target.text });
     verifyPlan(proposal, target.approval);
     const { approval, body, run_at, due_at, course_id, assignment_id } = proposal;
     if (Date.parse(run_at) <= now()) fail("HOMEWORK_TOO_LATE", "\u0110\xE3 v\xE0o 5 ph\xFAt cu\u1ED1i. H\xE3y t\u1EF1 ki\u1EC3m tra v\xE0 n\u1ED9p tr\u1EF1c ti\u1EBFp.");
@@ -64671,11 +64677,8 @@ function createHomework({
     }
     const sealed = seal(body);
     store.update((state) => {
-      requireEnabled(state);
-      if (!state.receipts.some((r2) => matches(r2, { course_id, id: assignment_id, due_at }))) {
-        fail("INVALID_HOMEWORK_NOTICE", "Kh\xF4ng c\xF2n x\xE1c nh\u1EADn email cho h\u1EA1n n\u1ED9p n\xE0y.");
-      }
-      if (state.plans.some((p) => p.approval === approval || p.course_id === course_id && p.assignment_id === assignment_id && !["cancelled", "skipped", "registration_failed"].includes(p.status))) {
+      verifyPlan(checkedPreview(a2, body, state), approval);
+      if (state.plans.some((p) => p.approval === approval || p.course_id === course_id && p.assignment_id === assignment_id && !neverSent(p))) {
         fail("HOMEWORK_DUPLICATE", "B\xE0i \u0111\xE3 c\xF3 l\u1ECBch ho\u1EB7c \u0111\xE3 th\u1EED n\u1ED9p. Ki\u1EC3m tra tr\u1EA1ng th\xE1i tr\u01B0\u1EDBc khi ti\u1EBFp t\u1EE5c.");
       }
       state.plans.push({ approval, sealed, course_id, assignment_id, run_at, due_at, status: "registering" });
