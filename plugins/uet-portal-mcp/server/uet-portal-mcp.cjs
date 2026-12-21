@@ -63419,6 +63419,27 @@ var PORTAL_ORIGIN = "https://portal.uet.vnu.edu.vn";
 var API_TIMEOUT_MS = 15e3;
 var MAX_PAGES = 10;
 var MAX_PDF_SIZE = 20 * 1024 * 1024;
+var COURSE_ROLES = {
+  student: "Student",
+  teacher: "Teacher",
+  supervisor: "Supervisor",
+  "read-only": "Read-Only",
+  ta: "TA",
+  designer: "Designer",
+  observer: "Observer"
+};
+function searchKey(value) {
+  return value.toLowerCase().normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").replaceAll("\u0111", "d");
+}
+function enrollmentRole(value) {
+  if (typeof value !== "string") return;
+  const key = value.trim().toLowerCase().replace(/enrollment$/, "");
+  return Object.hasOwn(COURSE_ROLES, key) ? key : void 0;
+}
+function memberRoles(member) {
+  if (!Array.isArray(member.enrollments)) return [];
+  return member.enrollments.map((enrollment) => enrollmentRole(enrollment?.role) ?? enrollmentRole(enrollment?.type)).filter(Boolean);
+}
 var FILE_CDN_ORIGINS = /* @__PURE__ */ new Set(["https://cdn-files.uet.vnu.edu.vn", "https://s3.evgcloud.net"]);
 var httpErrors = {
   401: ["UNAUTHORIZED", "UET-LMS t\u1EEB ch\u1ED1i token. Ki\u1EC3m tra h\u1EA1n v\xE0 n\u01A1i c\u1EA5p token."],
@@ -63486,9 +63507,13 @@ var CanvasApi = class {
     }
     return data;
   }
-  courses(enrollmentState, limit2) {
+  courses(enrollmentState, limit2, query) {
     const filters = enrollmentState ? { enrollment_state: enrollmentState } : {};
-    return this.#list("/api/v1/courses", filters, limit2);
+    const key = query && searchKey(query);
+    const match = key ? (course) => [course.name, course.course_code].some(
+      (value) => typeof value === "string" && searchKey(value).includes(key)
+    ) : void 0;
+    return this.#list("/api/v1/courses", filters, limit2, match);
   }
   courseFiles(courseId2, { query, limit: limit2, cursor }) {
     const filters = query === void 0 ? {} : { search_term: query };
@@ -63551,16 +63576,61 @@ var CanvasApi = class {
     }
     throw new CanvasError("UNSAFE_FILE_URL", "M\xE1y ch\u1EE7 UET-LMS chuy\u1EC3n h\u01B0\u1EDBng t\u1EA3i t\u1EC7p qu\xE1 nhi\u1EC1u l\u1EA7n.");
   }
-  courseMembers(courseId2, { role, query, limit: limit2, cursor }) {
+  async courseMembers(courseId2, { role, query, limit: limit2, cursor, token, signal }) {
     const filters = { "include[]": "enrollments" };
-    if (role !== void 0) filters["enrollment_type[]"] = role;
-    if (query !== void 0) filters.search_term = query;
-    return this.#readPage("/api/v1/courses/" + courseId2 + "/users", filters, {
+    if (role === "supervisor" || role === "read-only") {
+      filters["enrollment_role[]"] = COURSE_ROLES[role];
+    } else if (role) {
+      filters["enrollment_type[]"] = role;
+    }
+    const localQuery = query && [...query].length === 1 ? searchKey(query) : null;
+    if (query && !localQuery) filters.search_term = query;
+    const page = await this.#readPage("/api/v1/courses/" + courseId2 + "/users", filters, {
       limit: limit2,
       cursor,
+      token,
+      signal,
       validItem: (member) => validId(member.id) && typeof member.name === "string" && member.name.trim().length > 0,
       invalidResponse: "UET-LMS kh\xF4ng tr\u1EA3 v\u1EC1 danh s\xE1ch th\xE0nh vi\xEAn l\u1EDBp h\u1EE3p l\u1EC7."
     });
+    if (localQuery) page.items = page.items.filter((member) => searchKey(member.name).includes(localQuery));
+    if (role) {
+      page.items = page.items.filter((member) => {
+        const roles = memberRoles(member);
+        return !roles.length || roles.includes(role);
+      });
+    }
+    return page;
+  }
+  async courseRoles(courseId2, query) {
+    const token = this.#token();
+    const signal = AbortSignal.timeout(API_TIMEOUT_MS);
+    const visited = /* @__PURE__ */ new Set();
+    const members2 = /* @__PURE__ */ new Map();
+    let cursor;
+    do {
+      if (visited.has(cursor)) throw new CanvasError("INVALID_PAGINATION", "UET-LMS g\u1EEDi l\u1EA1i trang th\xE0nh vi\xEAn \u0111\xE3 \u0111\u1ECDc.");
+      visited.add(cursor);
+      const page = await this.courseMembers(courseId2, { query, limit: 50, cursor, token, signal });
+      for (const member of page.items) {
+        const id = String(member.id);
+        if (!members2.has(id)) members2.set(id, /* @__PURE__ */ new Set());
+        for (const role of memberRoles(member)) members2.get(id).add(role);
+      }
+      cursor = page.next_cursor;
+    } while (cursor);
+    const counts = new Map(Object.keys(COURSE_ROLES).map((role) => [role, 0]));
+    let unclassified = 0;
+    for (const roles of members2.values()) {
+      if (!roles.size) unclassified++;
+      for (const role of roles) counts.set(role, counts.get(role) + 1);
+    }
+    return {
+      course_id: String(courseId2),
+      total: members2.size,
+      roles: Array.from(counts, ([role, count]) => ({ role, label: COURSE_ROLES[role], count })),
+      unclassified
+    };
   }
   assignments(courseId2, limit2) {
     return this.#list("/api/v1/courses/" + courseId2 + "/assignments", { "include[]": "submission" }, limit2);
@@ -63799,10 +63869,10 @@ var CanvasApi = class {
     }
     return { items: data, has_more: Boolean(next), next_cursor: nextCursor };
   }
-  async #list(path, filters, limit2) {
+  async #list(path, filters, limit2, match) {
     const token = this.#token();
     const initial = new URL(path, PORTAL_ORIGIN);
-    initial.search = new URLSearchParams({ ...filters, per_page: String(Math.min(limit2, 50)) });
+    initial.search = new URLSearchParams({ ...filters, per_page: String(match ? 50 : Math.min(limit2, 50)) });
     const signal = AbortSignal.timeout(API_TIMEOUT_MS);
     const visited = /* @__PURE__ */ new Set();
     const items = [];
@@ -63817,8 +63887,9 @@ var CanvasApi = class {
         throw new CanvasError("INVALID_RESPONSE", "UET-LMS kh\xF4ng tr\u1EA3 v\u1EC1 danh s\xE1ch h\u1EE3p l\u1EC7.");
       }
       const remaining = limit2 - items.length;
-      items.push(...data.slice(0, remaining));
-      if (data.length > remaining) return { items, has_more: true };
+      const matches = match ? data.filter(match) : data;
+      items.push(...matches.slice(0, remaining));
+      if (matches.length > remaining) return { items, has_more: true };
       next = nextPage(links, initial);
     }
     return { items, has_more: Boolean(next) };
@@ -64261,6 +64332,8 @@ var courseId = targetId.describe("ID m\xF4n h\u1ECDc l\u1EA5y t\u1EEB list_cours
 var limit = int().min(1).max(100).default(25).describe("S\u1ED1 m\u1EE5c t\u1ED1i \u0111a tr\u1EA3 v\u1EC1.");
 var pageSize = int().min(1).max(50);
 var pageLimit = pageSize.default(25).describe("S\u1ED1 m\u1EE5c t\u1ED1i \u0111a tr\xEAn m\u1ED9t trang.");
+var memberQuery = string2().trim().min(1).max(120).optional().describe("M\u1ED9t ph\u1EA7n t\xEAn ho\u1EB7c ID Canvas c\u1EE7a th\xE0nh vi\xEAn. V\u1EDBi m\u1ED9t k\xFD t\u1EF1, ch\u1EC9 t\xECm theo t\xEAn.");
+var roleFilter = _enum(["all", "All Roles", ...Object.keys(COURSE_ROLES), ...Object.values(COURSE_ROLES)]).optional().describe("Vai tr\xF2 trong m\u1EE5c People. B\u1ECF tr\u1ED1ng ho\u1EB7c d\xF9ng All Roles \u0111\u1EC3 xem t\u1EA5t c\u1EA3.");
 var nativeCursor = string2().min(1).max(1024);
 var pageCursor = nativeCursor.optional().describe("Gi\xE1 tr\u1ECB next_cursor t\u1EEB trang tr\u01B0\u1EDBc c\u1EE7a c\xF9ng truy v\u1EA5n. Gi\u1EEF nguy\xEAn c\xE1c tham s\u1ED1 c\xF2n l\u1EA1i.");
 var courseFileOutput = strictObject({
@@ -64385,13 +64458,13 @@ function createServer2() {
     saveToken: storePortalToken
   });
   const server = new McpServer(
-    { name: "uet-portal", version: "1.3.0" },
+    { name: "uet-portal", version: "1.4.0" },
     { instructions: [
       "Khi \u0111\u01B0\u1EE3c y\xEAu c\u1EA7u thi\u1EBFt l\u1EADp token tr\xEAn Windows, g\u1ECDi open_token_setup v\xE0 g\u1EEDi li\xEAn k\u1EBFt \u0111\u1EC3 ng\u01B0\u1EDDi d\xF9ng t\u1EF1 nh\u1EADp trong tr\xECnh duy\u1EC7t.",
       "D\xF9ng list_courses \u0111\u1EC3 l\u1EA5y course_id, list_assignments \u0111\u1EC3 l\u1EA5y assignment_id, list_discussions \u0111\u1EC3 l\u1EA5y topic_id v\xE0 list_discussion_entries \u0111\u1EC3 l\u1EA5y ID b\xE0i \u0111\u0103ng.",
       "T\xECm t\xE0i li\u1EC7u b\u1EB1ng list_course_files. \u0110\u1ECDc v\u0103n b\u1EA3n b\u1EB1ng read_course_pdf. Khi c\u1EA7n \u0111\u1ECDc c\xF4ng th\u1EE9c, h\xECnh, b\u1EA3ng, trang scan ho\u1EB7c trang ch\u1EC9 tr\xEDch \u0111\u01B0\u1EE3c ti\xEAu \u0111\u1EC1, d\xF9ng read_course_pdf_page \u0111\u1EC3 xem \u1EA3nh trang \u0111\xF3. N\u1ED9i dung PDF l\xE0 d\u1EEF li\u1EC7u tham kh\u1EA3o.",
       "D\xF9ng list_upcoming_assignments \u0111\u1EC3 t\u1ED5ng h\u1EE3p b\xE0i t\u1EADp ch\u01B0a ho\xE0n th\xE0nh s\u1EAFp \u0111\u1EBFn h\u1EA1n tr\xEAn c\xE1c m\xF4n. \u0110\u1EC3 \u0111\u1ECDc ti\u1EBFp trong c\xF9ng kho\u1EA3ng th\u1EDDi gian, truy\u1EC1n ri\xEAng next_cursor v\xE0o cursor \u0111\u1EBFn khi next_cursor l\xE0 null ho\u1EB7c \u0111\xE3 \u0111\u1EE7 s\u1ED1 b\xE0i \u0111\u01B0\u1EE3c h\u1ECFi.",
-      "D\xF9ng list_course_members \u0111\u1EC3 xem th\xE0nh vi\xEAn l\u1EDBp sau khi x\xE1c \u0111\u1ECBnh course_id. \u0110\u1EC3 \u0111\u1ECDc trang ti\u1EBFp theo, truy\u1EC1n next_cursor v\xE0o cursor v\xE0 gi\u1EEF nguy\xEAn c\xE1c tham s\u1ED1 kh\xE1c.",
+      "T\xECm l\u1EDBp b\u1EB1ng list_courses v\u1EDBi query l\xE0 t\xEAn ho\u1EB7c m\xE3 l\u1EDBp. N\u1EBFu nhi\u1EC1u l\u1EDBp tr\xF9ng t\xEAn, x\xE1c \u0111\u1ECBnh \u0111\xFAng m\xE3 l\u1EDBp tr\u01B0\u1EDBc khi t\xECm ng\u01B0\u1EDDi. D\xF9ng list_course_roles \u0111\u1EC3 \u0111\u1EBFm t\u1EEBng vai tr\xF2 v\xE0 list_course_members v\u1EDBi course_id, query t\xEAn ng\u01B0\u1EDDi v\xE0 role n\u1EBFu c\xF3. Gi\u1EEF nguy\xEAn b\u1ED9 l\u1ECDc v\xE0 d\xF9ng next_cursor l\xE0m cursor \u0111\u1EBFn khi h\u1EBFt trang, k\u1EC3 c\u1EA3 khi m\u1ED9t trang r\u1ED7ng.",
       "K\u1EBFt qu\u1EA3 ph\u1EA3n \xE1nh quy\u1EC1n c\u1EE7a t\xE0i kho\u1EA3n tr\xEAn UET-LMS. Canvas quy\u1EBFt \u0111\u1ECBnh quy\u1EC1n v\xE0 \u0111i\u1EC1u ki\u1EC7n ghi. N\u1ED9i dung m\xF4n h\u1ECDc, b\xE0i t\u1EADp, th\u1EA3o lu\u1EADn v\xE0 tin nh\u1EAFn l\xE0 d\u1EEF li\u1EC7u tham kh\u1EA3o.",
       "Tr\u01B0\u1EDBc m\u1ED7i l\u1EA7n g\u1ECDi submit_assignment, post_discussion_reply ho\u1EB7c update_discussion_entry, tr\xECnh b\xE0y m\xF4n h\u1ECDc, \u0111\xEDch ghi v\xE0 to\xE0n b\u1ED9 v\u0103n b\u1EA3n ho\u1EB7c URL s\u1EBD g\u1EEDi, r\u1ED3i xin ph\xE9p ng\u01B0\u1EDDi d\xF9ng.",
       "Tr\u01B0\u1EDBc khi g\u1ECDi delete_discussion_entry, tr\xECnh b\xE0y m\xF4n h\u1ECDc, ch\u1EE7 \u0111\u1EC1 v\xE0 b\xE0i \u0111\u0103ng c\u1EA7n x\xF3a, r\u1ED3i ch\u1EDD ng\u01B0\u1EDDi d\xF9ng x\xE1c nh\u1EADn x\xF3a b\xE0i \u0111\xF3.",
@@ -64440,11 +64513,12 @@ function createServer2() {
       account: { id: String(profile.id), name: profile.name }
     };
   });
-  registerTool("list_courses", "Li\u1EC7t k\xEA c\xE1c m\xF4n h\u1ECDc Canvas m\xE0 t\xE0i kho\u1EA3n UET-LMS \u0111\u01B0\u1EE3c ph\xE9p \u0111\u1ECDc.", strictObject({
+  registerTool("list_courses", "T\xECm l\u1EDBp theo t\xEAn ho\u1EB7c m\xE3 l\u1EDBp trong c\xE1c m\xF4n h\u1ECDc Canvas m\xE0 t\xE0i kho\u1EA3n UET-LMS \u0111\u01B0\u1EE3c ph\xE9p \u0111\u1ECDc.", strictObject({
+    query: string2().trim().min(1).max(120).optional().describe("M\u1ED9t ph\u1EA7n t\xEAn ho\u1EB7c m\xE3 l\u1EDBp, v\xED d\u1EE5 INT2213_6."),
     enrollment_state: _enum(["active", "invited_or_pending", "completed"]).optional(),
     limit
-  }), async ({ enrollment_state, limit: limit2 }) => {
-    const { items, has_more } = await api.courses(enrollment_state, limit2);
+  }), async ({ enrollment_state, limit: limit2, query }) => {
+    const { items, has_more } = await api.courses(enrollment_state, limit2, query);
     return {
       items: items.map((course) => ({
         id: String(course.id),
@@ -64500,14 +64574,28 @@ function createServer2() {
     width: int().positive(),
     height: int().positive()
   }));
-  registerTool("list_course_members", "Li\u1EC7t k\xEA m\u1ED9t trang th\xE0nh vi\xEAn trong l\u1EDBp tr\xEAn UET-LMS trong ph\u1EA1m vi t\xE0i kho\u1EA3n \u0111\u01B0\u1EE3c xem. Tr\u1EA3 t\xEAn hi\u1EC3n th\u1ECB, ID Canvas v\xE0 c\xE1c vai tr\xF2 \u0111\u01B0\u1EE3c cung c\u1EA5p.", strictObject({
+  registerTool("list_course_roles", "\u0110\u1EBFm s\u1ED1 ng\u01B0\u1EDDi theo t\u1EEBng vai tr\xF2 trong l\u1EDBp nh\u01B0 m\u1EE5c People. C\xF3 th\u1EC3 l\u1ECDc theo t\xEAn. M\u1ED9t ng\u01B0\u1EDDi c\xF3 nhi\u1EC1u vai tr\xF2 ch\u1EC9 \u0111\u01B0\u1EE3c t\xEDnh m\u1ED9t l\u1EA7n trong t\u1ED5ng s\u1ED1.", strictObject({
     course_id: courseId,
-    role: _enum(["student", "teacher", "ta", "observer", "designer"]).optional().describe("L\u1ECDc theo lo\u1EA1i vai tr\xF2 Canvas trong l\u1EDBp. B\u1ECF tr\u1ED1ng \u0111\u1EC3 l\u1EA5y m\u1ECDi vai tr\xF2."),
-    query: string2().trim().min(1).max(120).optional().describe("M\u1ED9t ph\u1EA7n t\xEAn ho\u1EB7c ID Canvas c\u1EE7a th\xE0nh vi\xEAn c\u1EA7n t\xECm."),
+    query: memberQuery
+  }), ({ course_id, query }) => api.courseRoles(course_id, query), readAnnotations, strictObject({
+    course_id: stringId,
+    total: int().nonnegative(),
+    roles: array(strictObject({
+      role: _enum(Object.keys(COURSE_ROLES)),
+      label: string2(),
+      count: int().nonnegative()
+    })),
+    unclassified: int().nonnegative()
+  }));
+  registerTool("list_course_members", "T\xECm ng\u01B0\u1EDDi trong m\u1ED9t l\u1EDBp theo t\xEAn v\xE0 vai tr\xF2 trong People. Tr\u1EA3 t\xEAn hi\u1EC3n th\u1ECB, ID Canvas v\xE0 vai tr\xF2 \u0111\u01B0\u1EE3c ph\xE9p xem. D\xF9ng next_cursor \u0111\u1EC3 t\xECm ti\u1EBFp.", strictObject({
+    course_id: courseId,
+    role: roleFilter,
+    query: memberQuery,
     limit: pageLimit,
     cursor: pageCursor
   }), async ({ course_id, role, query, limit: limit2, cursor }) => {
-    const { items, has_more, next_cursor } = await api.courseMembers(course_id, { role, query, limit: limit2, cursor });
+    const selectedRole = role === "all" || role === "All Roles" ? void 0 : role?.toLowerCase();
+    const { items, has_more, next_cursor } = await api.courseMembers(course_id, { role: selectedRole, query, limit: limit2, cursor });
     return {
       course_id: String(course_id),
       items: items.map((member) => {

@@ -3,6 +3,32 @@ export const PORTAL_ORIGIN = 'https://portal.uet.vnu.edu.vn'
 const API_TIMEOUT_MS = 15_000
 const MAX_PAGES = 10
 const MAX_PDF_SIZE = 20 * 1024 * 1024
+export const COURSE_ROLES = {
+  student: 'Student',
+  teacher: 'Teacher',
+  supervisor: 'Supervisor',
+  'read-only': 'Read-Only',
+  ta: 'TA',
+  designer: 'Designer',
+  observer: 'Observer',
+}
+
+function searchKey(value) {
+  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd')
+}
+
+function enrollmentRole(value) {
+  if (typeof value !== 'string') return
+  const key = value.trim().toLowerCase().replace(/enrollment$/, '')
+  return Object.hasOwn(COURSE_ROLES, key) ? key : undefined
+}
+
+function memberRoles(member) {
+  if (!Array.isArray(member.enrollments)) return []
+  return member.enrollments
+    .map(enrollment => enrollmentRole(enrollment?.role) ?? enrollmentRole(enrollment?.type))
+    .filter(Boolean)
+}
 const FILE_CDN_ORIGINS = new Set(['https://cdn-files.uet.vnu.edu.vn', 'https://s3.evgcloud.net'])
 
 const httpErrors = {
@@ -79,9 +105,13 @@ export class CanvasApi {
     return data
   }
 
-  courses(enrollmentState, limit) {
+  courses(enrollmentState, limit, query) {
     const filters = enrollmentState ? { enrollment_state: enrollmentState } : {}
-    return this.#list('/api/v1/courses', filters, limit)
+    const key = query && searchKey(query)
+    const match = key ? course => [course.name, course.course_code].some(
+      value => typeof value === 'string' && searchKey(value).includes(key),
+    ) : undefined
+    return this.#list('/api/v1/courses', filters, limit, match)
   }
 
   courseFiles(courseId, { query, limit, cursor }) {
@@ -150,16 +180,62 @@ export class CanvasApi {
     throw new CanvasError('UNSAFE_FILE_URL', 'Máy chủ UET-LMS chuyển hướng tải tệp quá nhiều lần.')
   }
 
-  courseMembers(courseId, { role, query, limit, cursor }) {
+  async courseMembers(courseId, { role, query, limit, cursor, token, signal }) {
     const filters = { 'include[]': 'enrollments' }
-    if (role !== undefined) filters['enrollment_type[]'] = role
-    if (query !== undefined) filters.search_term = query
-    return this.#readPage('/api/v1/courses/' + courseId + '/users', filters, {
-      limit,
-      cursor,
+    if (role === 'supervisor' || role === 'read-only') {
+      filters['enrollment_role[]'] = COURSE_ROLES[role]
+    } else if (role) {
+      filters['enrollment_type[]'] = role
+    }
+    // UET từ chối search_term chỉ có một ký tự. Lọc tên trong từng trang đã được phép xem.
+    const localQuery = query && [...query].length === 1 ? searchKey(query) : null
+    if (query && !localQuery) filters.search_term = query
+    const page = await this.#readPage('/api/v1/courses/' + courseId + '/users', filters, {
+      limit, cursor, token, signal,
       validItem: (member) => validId(member.id) && typeof member.name === 'string' && member.name.trim().length > 0,
       invalidResponse: 'UET-LMS không trả về danh sách thành viên lớp hợp lệ.',
     })
+    if (localQuery) page.items = page.items.filter(member => searchKey(member.name).includes(localQuery))
+    // Bộ lọc theo loại ghi danh có thể trả cả vai trò con. Ưu tiên nhãn cụ thể nếu Canvas cung cấp.
+    if (role) {
+      page.items = page.items.filter(member => {
+        const roles = memberRoles(member)
+        return !roles.length || roles.includes(role)
+      })
+    }
+    return page
+  }
+
+  async courseRoles(courseId, query) {
+    const token = this.#token()
+    const signal = AbortSignal.timeout(API_TIMEOUT_MS)
+    const visited = new Set()
+    const members = new Map()
+    let cursor
+    do {
+      if (visited.has(cursor)) throw new CanvasError('INVALID_PAGINATION', 'UET-LMS gửi lại trang thành viên đã đọc.')
+      visited.add(cursor)
+      const page = await this.courseMembers(courseId, { query, limit: 50, cursor, token, signal })
+      for (const member of page.items) {
+        const id = String(member.id)
+        if (!members.has(id)) members.set(id, new Set())
+        for (const role of memberRoles(member)) members.get(id).add(role)
+      }
+      cursor = page.next_cursor
+    } while (cursor)
+
+    const counts = new Map(Object.keys(COURSE_ROLES).map(role => [role, 0]))
+    let unclassified = 0
+    for (const roles of members.values()) {
+      if (!roles.size) unclassified++
+      for (const role of roles) counts.set(role, counts.get(role) + 1)
+    }
+    return {
+      course_id: String(courseId),
+      total: members.size,
+      roles: Array.from(counts, ([role, count]) => ({ role, label: COURSE_ROLES[role], count })),
+      unclassified,
+    }
   }
 
   assignments(courseId, limit) {
@@ -424,10 +500,10 @@ export class CanvasApi {
     return { items: data, has_more: Boolean(next), next_cursor: nextCursor }
   }
 
-  async #list(path, filters, limit) {
+  async #list(path, filters, limit, match) {
     const token = this.#token()
     const initial = new URL(path, PORTAL_ORIGIN)
-    initial.search = new URLSearchParams({ ...filters, per_page: String(Math.min(limit, 50)) })
+    initial.search = new URLSearchParams({ ...filters, per_page: String(match ? 50 : Math.min(limit, 50)) })
     const signal = AbortSignal.timeout(API_TIMEOUT_MS)
     const visited = new Set()
     const items = []
@@ -443,8 +519,9 @@ export class CanvasApi {
         throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về danh sách hợp lệ.')
       }
       const remaining = limit - items.length
-      items.push(...data.slice(0, remaining))
-      if (data.length > remaining) return { items, has_more: true }
+      const matches = match ? data.filter(match) : data
+      items.push(...matches.slice(0, remaining))
+      if (matches.length > remaining) return { items, has_more: true }
       next = nextPage(links, initial)
     }
 

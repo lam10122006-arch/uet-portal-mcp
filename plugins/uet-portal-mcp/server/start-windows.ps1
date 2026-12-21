@@ -2,7 +2,27 @@
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 
 function Test-RuntimeHash($Path, $Sha256) {
-    return [IO.File]::Exists($Path) -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Sha256
+    if (-not [IO.File]::Exists($Path)) { return $false }
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+        $stream = $null
+        $algorithm = $null
+        try {
+            $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+            $algorithm = [Security.Cryptography.SHA256]::Create()
+            $actualHash = [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '')
+            return $actualHash -eq $Sha256
+        } catch [IO.FileNotFoundException] {
+            return $false
+        } catch [IO.IOException] {
+            # Windows có thể khóa executable ngắn hạn trong lúc phiên MCP khác khởi chạy.
+            $errorCode = $_.Exception.HResult -band 65535
+            if ($errorCode -notin @(32, 33) -or $attempt -eq 19) { throw }
+            Start-Sleep -Milliseconds 100
+        } finally {
+            if ($algorithm) { $algorithm.Dispose() }
+            if ($stream) { $stream.Dispose() }
+        }
+    }
 }
 
 try {
