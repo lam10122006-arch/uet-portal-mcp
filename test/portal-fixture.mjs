@@ -34,6 +34,8 @@ syncBuiltinESMExports()
 const topicPath = '/api/v1/courses/9007199254740993/discussion_topics/9'
 const rootId = '9007199254740995'
 const createdAt = '2026-12-09T08:00:00Z'
+const homeworkDue = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
+const homeworkUnlock = new Date(Date.parse(homeworkDue) - 3 * 24 * 60 * 60 * 1000).toISOString()
 const failedDeleteAttempts = new Map()
 const inboxAttempts = new Map()
 const plannerQueries = new Map()
@@ -434,6 +436,16 @@ globalThis.fetch = async (url, options) => {
   }
 
   switch (url.pathname) {
+    case '/api/v1/courses/123/assignments/456':
+      assert.equal(url.searchParams.get('include[]'), 'submission')
+      return Response.json({
+        id: '456', course_id: '123', name: 'BTVN 1', description: '<p>Tính 1 + 1.</p>',
+        submission_types: ['online_text_entry'], published: true, locked_for_user: false,
+        due_at: homeworkDue, unlock_at: homeworkUnlock, lock_at: null, allowed_attempts: -1,
+        group_category_id: null, quiz_id: null,
+        submission: { user_id: '42', assignment_id: '456', workflow_state: 'unsubmitted',
+          submitted_at: null, submission_type: null, attempt: null, score: null, grade: null, graded_at: null },
+      })
     case '/api/v1/users/self/profile':
       return Response.json({ id: '42', name: 'Tài khoản kiểm thử', primary_email: 'private@example.invalid' })
     case '/api/v1/courses':

@@ -18,7 +18,7 @@ export function hasStoredPortalToken() {
   return Boolean(tokenFile && existsSync(tokenFile))
 }
 
-function runDpapi(input, operation) {
+function runDpapi(input, operation, maxBuffer = 16_384) {
   // Chỉ truyền token qua stdin của tiến trình PowerShell.
   const powershell = join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe')
   const script = [
@@ -37,9 +37,30 @@ function runDpapi(input, operation) {
     windowsHide: true,
     // Lần khởi động PowerShell đầu tiên trên runner Windows có thể mất hơn 5 giây.
     timeout: 10_000,
-    maxBuffer: 16_384,
+    maxBuffer,
   })
   return result.status === 0 ? result.stdout.trim() : ''
+}
+
+// Bản đã duyệt có thể dài hơn giới hạn SecureString. Truyền byte qua stdin dưới dạng Base64.
+function transformDraft(data, operation) {
+  if (process.platform !== 'win32') throw new CanvasError('PLATFORM_UNSUPPORTED', 'Hẹn nộp cần Windows.')
+  const value = runDpapi(data, [
+    '[void][Reflection.Assembly]::Load("System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a")',
+    '$bytes = [Convert]::FromBase64String($value)',
+    '$result = [Security.Cryptography.ProtectedData]::' + operation + '($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)',
+    '[Console]::Out.Write([Convert]::ToBase64String($result))',
+  ], 2_000_000)
+  if (!value) throw new CanvasError('DRAFT_ERROR', 'Không xử lý được bản đã duyệt bằng Windows DPAPI.')
+  return value
+}
+
+export function sealHomework(body) {
+  return transformDraft(Buffer.from(JSON.stringify(body)).toString('base64'), 'Protect')
+}
+
+export function unsealHomework(data) {
+  return JSON.parse(Buffer.from(transformDraft(data, 'Unprotect'), 'base64').toString('utf8'))
 }
 
 export function loadPortalToken() {

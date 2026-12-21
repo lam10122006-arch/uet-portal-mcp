@@ -46,8 +46,11 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     await client.connect(transport)
     const { tools } = await client.listTools()
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
+      'cancel_homework',
       'check_connection',
       'delete_discussion_entry',
+      'get_homework',
+      'get_homework_settings',
       'get_inbox_conversation',
       'list_announcements',
       'list_assignments',
@@ -61,19 +64,23 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'list_upcoming_assignments',
       'open_token_setup',
       'post_discussion_reply',
+      'preview_homework',
       'read_course_pdf',
       'read_course_pdf_page',
+      'record_homework_notice',
+      'schedule_homework',
       'search_inbox_recipients',
       'send_inbox_message',
+      'set_homework_enabled',
       'submit_assignment',
       'update_discussion_entry',
     ])
     for (const tool of tools) {
-      const writes = ['submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry', 'send_inbox_message'].includes(tool.name)
+      const writes = ['submit_assignment', 'post_discussion_reply', 'update_discussion_entry', 'delete_discussion_entry', 'send_inbox_message', 'cancel_homework', 'record_homework_notice', 'schedule_homework', 'set_homework_enabled'].includes(tool.name)
       assert.equal(tool.annotations.readOnlyHint, !writes && tool.name !== 'open_token_setup')
       if (writes) {
         assert.equal(tool.annotations.idempotentHint, false)
-        assert.equal(tool.annotations.destructiveHint, !['post_discussion_reply', 'send_inbox_message'].includes(tool.name))
+        assert.equal(tool.annotations.destructiveHint, !['post_discussion_reply', 'send_inbox_message', 'record_homework_notice'].includes(tool.name))
         assert.match(tool.description, /xin phép/)
         assert.match(tool.description, /không tự thử lại/i)
       }
@@ -701,6 +708,68 @@ test('list_upcoming_assignments kiểm tra đầu vào chặt và giữ lỗi gi
     assert.equal(rateLimited.structuredContent, undefined)
   } finally {
     await client.close()
+  }
+})
+
+test('tùy chọn bài tập mặc định tắt, chỉ xem trước sau khi bật và ghi nhận email đúng hạn', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'uet-homework-e2e-'))
+  const env = {
+    UET_PORTAL_TOKEN: 'test-token', LOCALAPPDATA: directory, APPDATA: directory,
+    HOME: directory, USERPROFILE: directory,
+  }
+  let client
+  const connect = async () => {
+    client = new Client({ name: 'uet-homework-test', version: '1.0.0' })
+    await client.connect(await createFixtureTransport(env))
+  }
+  const call = (name, args = {}) => client.callTool({ name, arguments: args })
+  const target = { course_id: '123', assignment_id: '456' }
+  const draft = { ...target, text: '1 + 1 = 2' }
+  try {
+    await connect()
+    assert.deepEqual((await call('get_homework_settings')).structuredContent, { enabled: false, plans: [] })
+    for (const [name, args] of [
+      ['get_homework', target],
+      ['preview_homework', draft],
+      ['record_homework_notice', { ...target, due_at: new Date().toISOString(), gmail_id: '1234567890abcdef' }],
+      ['schedule_homework', { ...draft, approval: 'a'.repeat(64) }],
+    ]) {
+      const result = await call(name, args)
+      assert.equal(result.isError, true, name)
+      assert.equal(JSON.parse(result.content[0].text).code, 'HOMEWORK_DISABLED', name)
+    }
+    assert.deepEqual((await call('set_homework_enabled', { enabled: true })).structuredContent, { enabled: true, plans: [] })
+    const homework = await call('get_homework', target)
+    assert.equal(homework.isError, undefined)
+    assert.equal(homework.structuredContent.status, 'unsubmitted')
+    assert.equal(homework.structuredContent.kind, 'homework')
+    assert.equal(homework.structuredContent.eligible, false)
+    const due_at = homework.structuredContent.due_at
+    const wrongDue = new Date(Date.parse(due_at) + 1000).toISOString()
+    const wrongNotice = await call('record_homework_notice', { ...target, due_at: wrongDue, gmail_id: '1234567890abcdef' })
+    assert.equal(wrongNotice.isError, true)
+    assert.equal((await call('preview_homework', draft)).isError, true)
+    const notice = await call('record_homework_notice', { ...target, due_at, gmail_id: '1234567890abcdef' })
+    assert.deepEqual(notice.structuredContent, { recorded: true })
+    const eligible = await call('get_homework', target)
+    assert.equal(eligible.structuredContent.eligible, true)
+    const preview = await call('preview_homework', draft)
+    assert.equal(preview.isError, undefined)
+    assert.match(preview.structuredContent.approval, /^[a-f0-9]{64}$/)
+    assert.equal(Date.parse(preview.structuredContent.run_at), Date.parse(due_at) - 5 * 60 * 1000)
+    const rejected = await call('schedule_homework', { ...draft, approval: 'a'.repeat(64) })
+    assert.equal(rejected.isError, true, 'Lời duyệt khác không được đăng ký task Windows')
+    assert.deepEqual((await call('get_homework_settings')).structuredContent, { enabled: true, plans: [] })
+    assert.deepEqual((await call('set_homework_enabled', { enabled: false })).structuredContent, { enabled: false, plans: [] })
+    await client.close()
+    client = undefined
+    await connect()
+    assert.deepEqual((await call('get_homework_settings')).structuredContent, { enabled: false, plans: [] })
+    assert.equal((await call('preview_homework', draft)).isError, true)
+    assert.equal((await call('cancel_homework', { approval: 'a'.repeat(64) })).isError, true)
+  } finally {
+    await client?.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
   }
 })
 

@@ -33,3 +33,4 @@ for (const name of bundledLicenses) {
 // Gói plugin dùng cùng bản chạy và thông tin giấy phép.
 await mkdir(dirname(pluginOutfile), { recursive: true })
 await copyFile(outfile, pluginOutfile)
+await copyFile('plugins/uet-portal-mcp/server/schedule-homework.ps1', 'dist/schedule-homework.ps1')

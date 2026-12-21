@@ -1,6 +1,6 @@
 {
   "name": "uet-portal-mcp",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Đọc thông tin học tập UET Portal và thiết lập token qua biểu mẫu trên máy cá nhân.",
   "author": {
     "name": "lam10122006-arch",
@@ -14,7 +14,7 @@
   "interface": {
     "displayName": "UET Portal",
     "shortDescription": "Tra cứu môn học, bài tập và thông báo UET",
-    "longDescription": "Kết nối UET Portal bằng MCP chạy trên máy cá nhân. Gói Windows đi kèm Node.js. Chọn Thiết lập (Setup) để lưu token bằng Windows DPAPI qua biểu mẫu cục bộ. Lần đầu kết nối, bạn có thể chọn nhận email qua Gmail và lịch tự động của Codex.",
+    "longDescription": "Kết nối UET Portal bằng MCP chạy trên máy cá nhân. Gói Windows đi kèm Node.js. Chọn Thiết lập (Setup) để lưu token bằng Windows DPAPI qua biểu mẫu cục bộ. Bạn có thể bật riêng email qua Gmail hoặc hỗ trợ kiểm tra bài tập và hẹn nộp từng bản đã duyệt.",
     "developerName": "lam10122006-arch",
     "category": "Productivity",
     "websiteURL": "https://lam10122006-arch.github.io/uet-portal-mcp/",
