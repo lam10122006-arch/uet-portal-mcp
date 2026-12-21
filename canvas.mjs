@@ -242,6 +242,19 @@ export class CanvasApi {
     return this.#list('/api/v1/courses/' + courseId + '/assignments', { 'include[]': 'submission' }, limit)
   }
 
+  async assignment(courseId, assignmentId) {
+    if (!validId(courseId) || !validId(assignmentId)) {
+      throw new CanvasError('INVALID_TARGET', 'Cần đúng mã môn và mã bài tập.')
+    }
+    const url = new URL('/api/v1/courses/' + courseId + '/assignments/' + assignmentId, PORTAL_ORIGIN)
+    url.searchParams.set('include[]', 'submission')
+    const { data } = await this.#get(url, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
+    if (String(data?.id) !== String(assignmentId) || String(data?.course_id) !== String(courseId)) {
+      throw new CanvasError('INVALID_RESPONSE', 'UET-LMS trả về bài tập không khớp yêu cầu.')
+    }
+    return data
+  }
+
   async upcomingAssignments({ courseId, startAt, endAt, limit, cursor }) {
     const filters = { start_date: startAt, end_date: endAt, filter: 'incomplete_items', order: 'asc' }
     if (courseId !== null) filters['context_codes[]'] = 'course_' + courseId

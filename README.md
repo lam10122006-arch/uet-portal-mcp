@@ -49,6 +49,20 @@ Nếu chọn **Có, thiết lập email**, bạn cần kết nối Gmail có quy
 
 Bạn có thể yêu cầu Codex “Bật email thông báo UET Portal”, “Đổi lịch email UET Portal” hoặc “Tắt email thông báo UET Portal” bất cứ lúc nào.
 
+### Kiểm tra và hẹn nộp bài tập về nhà (tùy chọn)
+
+Lần đầu kết nối, Codex hỏi riêng **“Bạn có muốn bật hỗ trợ bài tập về nhà không?”**. Mặc định là **Bỏ qua**. Bạn có thể bật kiểm tra bài đã làm dù không nhận email. Bật hoặc tắt bằng câu “Bật hỗ trợ bài tập về nhà UET Portal” hoặc “Tắt hỗ trợ bài tập về nhà UET Portal”. Khi tắt, các lịch chưa gửi và biên nhận email của tính năng này được vô hiệu hóa.
+
+Khi đã bật, hỏi “Kiểm tra bài tập về nhà môn này tôi đã nộp chưa”. Codex đối chiếu trạng thái nộp và thời điểm nộp của chính tài khoản, phân biệt bài đã chấm, miễn, chưa nộp hoặc chưa đủ dữ liệu. Bạn cũng có thể yêu cầu xem lại lời giải. Khi chỉ có tên tệp đính kèm, cần cung cấp nội dung để kiểm tra đúng sai.
+
+Hẹn nộp áp dụng cho bài cá nhân ghi rõ bài tập về nhà, mở ít nhất **3 ngày (72 giờ)** và có hạn nộp cụ thể. Bài phải chưa nộp và đã có email nhắc đúng hạn được Gmail xác nhận gửi. Thi, quiz, bài nhóm, dự án và bài chỉ cho tải tệp lên được loại trừ. Hiện hỗ trợ văn bản và URL. Codex chuẩn bị hoặc kiểm tra lời giải khi bạn yêu cầu, trình bày toàn bộ bản đề nghị và xin bạn duyệt riêng từng bài trước khi đặt lịch.
+
+Lịch Windows kiểm tra lại đề, hạn, trạng thái nộp và tùy chọn trước khi gửi lúc còn 5 phút. Nếu dữ liệu thay đổi hoặc bạn đã nộp, lịch bỏ qua. Cần bản plugin Windows đã đóng gói, token DPAPI ở vị trí mặc định, máy bật, đăng nhập Windows và có mạng. Phải đặt lịch trước mốc 5 phút. Khi đã vào 5 phút cuối, bạn có thể dùng luồng nộp bài trực tiếp có xác nhận. Hỏi “Xem các lịch nộp bài UET” hoặc “Hủy lịch nộp bài này” để theo dõi và hủy.
+
+Biên nhận là mã thư do Gmail trả về cho Codex sau khi gửi lời nhắc trong 24 giờ cuối. Plugin lưu mã thư theo tài khoản, môn, bài và hạn. Plugin không có quyền tự đọc hộp thư Gmail để kiểm chứng mã này. Nếu đã có lịch email từ phiên bản cũ, hãy yêu cầu Codex cập nhật lịch để ghi nhận các thư nhắc mới khi bật hỗ trợ bài tập.
+
+Windows DPAPI mã hóa nội dung đã duyệt trên máy. Bạn có thể hủy trước khi tác vụ bắt đầu gửi. Khi trạng thái là `verify_on_portal`, hãy kiểm tra trực tiếp UET-LMS trước khi quyết định nộp lại.
+
 ### Cập nhật plugin
 
 Chạy lệnh sau rồi mở chat Codex mới. [Lệnh marketplace của Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-plugin-marketplace)
@@ -131,6 +145,13 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `read_course_pdf_page` | Xem ảnh một trang PDF để đọc bản scan, công thức, bảng và sơ đồ. |
 | `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
 | `list_upcoming_assignments` | Bài tập chưa hoàn thành sắp đến hạn trên các môn của tài khoản, theo thứ tự hạn nộp gần nhất. Gồm tên bài, môn, hạn nộp và liên kết Canvas. |
+| `get_homework_settings` | Tùy chọn hỗ trợ bài tập và các lịch của tài khoản hiện tại, không trả nội dung lời giải. |
+| `set_homework_enabled` | Lưu lựa chọn bật hoặc tắt sau khi người dùng đồng ý. Tắt sẽ vô hiệu hóa lịch chưa gửi và biên nhận cũ. |
+| `get_homework` | Trạng thái nộp, đề bài, văn bản đã nộp, tên tệp đính kèm và điều kiện hẹn nộp của một bài. |
+| `record_homework_notice` | Ghi nhận ID thư Gmail đã gửi nhắc đúng bài và hạn để xét điều kiện hẹn nộp. |
+| `preview_homework` | Xem trước toàn bộ nội dung, đích, hạn, mốc nộp và mã duyệt của bản đề nghị. |
+| `schedule_homework` | Đặt lịch nộp bản đã được duyệt trước hạn 5 phút. |
+| `cancel_homework` | Vô hiệu hóa một lịch chưa gửi theo mã duyệt. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
 | `list_discussions` | Tiêu đề, ID và liên kết các chủ đề thảo luận theo `course_id`. |
 | `list_discussion_entries` | Đọc một trang bài cấp đầu theo `course_id` và `topic_id`. Truyền `root_entry_id` để đọc các cấp phản hồi dưới bài đó. Nhận `limit` mặc định 25, tối đa 50. Mỗi mục có `parent_entry_id` để xác định bài được trả lời. |

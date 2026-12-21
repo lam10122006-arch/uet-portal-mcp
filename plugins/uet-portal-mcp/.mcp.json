@@ -6,6 +6,9 @@
       "cwd": ".",
       "startup_timeout_sec": 30,
       "tools": {
+        "set_homework_enabled": { "approval_mode": "prompt" },
+        "schedule_homework": { "approval_mode": "prompt" },
+        "cancel_homework": { "approval_mode": "prompt" },
         "submit_assignment": { "approval_mode": "prompt" },
         "post_discussion_reply": { "approval_mode": "prompt" },
         "update_discussion_entry": { "approval_mode": "prompt" },
