@@ -42,10 +42,11 @@ try {
 
             # Chỉ công bố tệp đã xác minh để các phiên Codex có thể khởi tạo đồng thời.
             try {
-                if ([IO.File]::Exists($node)) {
-                    [IO.File]::Replace($staged, $node, [System.Management.Automation.Language.NullString]::Value)
-                } else {
+                if (-not [IO.File]::Exists($node)) {
                     [IO.File]::Move($staged, $node)
+                } elseif (-not (Test-RuntimeHash $node $sha256)) {
+                    # Một phiên khác có thể vừa giải nén và bắt đầu chạy đúng bản Node.js.
+                    [IO.File]::Replace($staged, $node, [System.Management.Automation.Language.NullString]::Value)
                 }
             } catch [IO.IOException] {
                 if (-not (Test-RuntimeHash $node $sha256)) { throw }

@@ -61,6 +61,7 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'open_token_setup',
       'post_discussion_reply',
       'read_course_pdf',
+      'read_course_pdf_page',
       'search_inbox_recipients',
       'send_inbox_message',
       'submit_assignment',

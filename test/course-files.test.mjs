@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { PNG } from 'pngjs'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 
@@ -34,11 +35,88 @@ function resultData(result) {
   return result.structuredContent ?? JSON.parse(result.content[0].text)
 }
 
+test('E2E đọc trang PDF dạng ảnh trả PNG có đủ màu và giới hạn kích thước qua MCP', async () => {
+  const client = await connect()
+  try {
+    const scanText = resultData(await client.callTool({
+      name: 'read_course_pdf', arguments: { course_id: courseId, file_id: '1611590', start_page: 4 },
+    }))
+    assert.equal(scanText.pages[0].text, '')
+    const result = await client.callTool({
+      name: 'read_course_pdf_page', arguments: { course_id: courseId, file_id: '1611590', page: 4 },
+    })
+    const metadata = resultData(result)
+    assert.deepEqual(JSON.parse(result.content.find((item) => item.type === 'text').text), metadata)
+    assert.equal(metadata.file.id, '1611590')
+    assert.equal(metadata.page, 4)
+    assert.equal(metadata.total_pages, 4)
+    assert.equal(metadata.next_page, null)
+    const images = result.content.filter((item) => item.type === 'image')
+    assert.equal(images.length, 1)
+    assert.equal(images[0].mimeType, 'image/png')
+    const pixels = PNG.sync.read(Buffer.from(images[0].data, 'base64'))
+    const colorAt = (x, y) => {
+      const offset = (Math.floor(pixels.height * y) * pixels.width + Math.floor(pixels.width * x)) * 4
+      return [...pixels.data.subarray(offset, offset + 3)]
+    }
+    assert.equal(metadata.width, pixels.width)
+    assert.equal(metadata.height, pixels.height)
+    assert.ok(Math.max(pixels.width, pixels.height) <= 1600)
+    assert.deepEqual(colorAt(0.25, 0.25), [255, 0, 0])
+    assert.deepEqual(colorAt(0.75, 0.25), [0, 255, 0])
+    assert.deepEqual(colorAt(0.25, 0.75), [0, 0, 255])
+    assert.deepEqual(colorAt(0.75, 0.75), [255, 255, 0])
+    assert.doesNotMatch(JSON.stringify(metadata), /test-verifier|test-token|data:image/)
+
+    const first = resultData(await client.callTool({
+      name: 'read_course_pdf_page', arguments: { course_id: courseId, file_id: '1611590' },
+    }))
+    assert.equal(first.page, 1)
+    assert.equal(first.next_page, 2)
+    const wide = resultData(await client.callTool({
+      name: 'read_course_pdf_page', arguments: { course_id: courseId, file_id: '1611590', page: 3 },
+    }))
+    assert.ok(wide.width > wide.height)
+    assert.ok(wide.width <= 1600 && wide.height > 0)
+  } finally {
+    await client.close()
+  }
+})
+
+test('E2E trang PDF dạng ảnh giữ lỗi quyền, URL an toàn, tệp hỏng và kiểm tra đầu vào', async () => {
+  const client = await connect()
+  try {
+    for (const [fileId, code, extra] of [
+      ['1611591', 'FORBIDDEN'], ['1611592', 'UNSUPPORTED_FILE_TYPE'],
+      ['1611593', 'UNSAFE_FILE_URL'], ['1611594', 'INVALID_PDF'],
+      ['1611596', 'NOT_FOUND'], ['1611597', 'UNSAFE_FILE_URL'],
+      ['1611590', 'PAGE_OUT_OF_RANGE', { page: 5 }],
+    ]) {
+      const result = await client.callTool({
+        name: 'read_course_pdf_page', arguments: { course_id: courseId, file_id: fileId, ...extra },
+      })
+      assert.equal(result.isError, true)
+      assert.equal(JSON.parse(result.content[0].text).code, code)
+      assert.equal(result.content.some((item) => item.type === 'image'), false)
+      assert.doesNotMatch(JSON.stringify(result.content), /test-token|test-verifier/)
+    }
+    for (const page of [0, -1, 1.5]) {
+      const result = await client.callTool({
+        name: 'read_course_pdf_page', arguments: { course_id: courseId, file_id: '1611590', page },
+      })
+      assert.equal(result.isError, true)
+      assert.equal(result.content.some((item) => item.type === 'image'), false)
+    }
+  } finally {
+    await client.close()
+  }
+})
+
 test('E2E tìm tệp theo tên, giữ bộ lọc khi phân trang và đọc từng trang PDF thật qua CDN', async () => {
   const client = await connect()
   try {
     const available = await client.listTools()
-    for (const name of ['list_course_files', 'read_course_pdf']) {
+    for (const name of ['list_course_files', 'read_course_pdf', 'read_course_pdf_page']) {
       const tool = available.tools.find((tool) => tool.name === name)
       assert.ok(tool, 'Cần công bố công cụ ' + name)
       assert.equal(tool.annotations.readOnlyHint, true)
@@ -62,7 +140,7 @@ test('E2E tìm tệp theo tên, giữ bộ lọc khi phân trang và đọc từ
       name: 'read_course_pdf', arguments: { course_id: courseId, file_id: '1611590', max_pages: 1 },
     }))
     assert.equal(pdf.file.id, '1611590')
-    assert.equal(pdf.total_pages, 3)
+    assert.equal(pdf.total_pages, 4)
     assert.equal(pdf.pages.length, 1)
     assert.equal(pdf.pages[0].page, 1)
     assert.equal(pdf.pages[0].truncated, false)
@@ -74,12 +152,12 @@ test('E2E tìm tệp theo tên, giữ bộ lọc khi phân trang và đọc từ
     assert.match(pageTwo.pages[0].text, /Comparator, priority encoder and barrel shifter/)
     assert.equal(pageTwo.next_page, 3)
     const pageThree = resultData(await client.callTool({
-      name: 'read_course_pdf', arguments: { course_id: courseId, file_id: '1611590', start_page: 3 },
+      name: 'read_course_pdf', arguments: { course_id: courseId, file_id: '1611590', start_page: 3, max_pages: 1 },
     }))
     assert.equal(pageThree.pages[0].text.length, 8000)
     assert.equal(/^A+$/.test(pageThree.pages[0].text), true)
     assert.equal(pageThree.pages[0].truncated, true)
-    assert.equal(pageThree.next_page, null)
+    assert.equal(pageThree.next_page, 4)
     assert.doesNotMatch(JSON.stringify(pdf), /test-verifier|test-token/)
   } finally {
     await client.close()
@@ -96,7 +174,7 @@ test('E2E đọc PDF trả lỗi rõ cho thiếu quyền, tệp khác PDF, chuy�
       ['1611594', 'INVALID_PDF'],
       ['1611596', 'NOT_FOUND'],
       ['1611597', 'UNSAFE_FILE_URL'],
-      ['1611590', 'PAGE_OUT_OF_RANGE', { start_page: 4 }],
+      ['1611590', 'PAGE_OUT_OF_RANGE', { start_page: 5 }],
     ]) {
       const result = await client.callTool({
         name: 'read_course_pdf', arguments: { course_id: courseId, file_id: fileId, ...extra },

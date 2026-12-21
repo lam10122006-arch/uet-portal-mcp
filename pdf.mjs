@@ -1,6 +1,50 @@
 import { CanvasError } from './canvas.mjs'
 
 const MAX_PAGE_TEXT = 8000
+const MAX_PAGE_EDGE = 1600
+
+export async function renderPdfPage(bytes, pageNumber) {
+  const { PDFiumLibrary } = await import('@hyzyla/pdfium/inline')
+  const { PNG } = await import('pngjs')
+  const library = await PDFiumLibrary.init({ disableBase64Warning: true })
+  let document
+  try {
+    document = await library.loadDocument(bytes)
+    const total = document.getPageCount()
+    if (pageNumber > total) {
+      throw new CanvasError('PAGE_OUT_OF_RANGE', `PDF có ${total} trang. Chọn page trong phạm vi này.`)
+    }
+    const page = document.getPage(pageNumber - 1)
+    const { originalWidth, originalHeight } = page.getOriginalSize()
+    if (![originalWidth, originalHeight].every(value => Number.isFinite(value) && value > 0)) {
+      throw new CanvasError('INVALID_PDF', 'Kích thước trang PDF không hợp lệ.')
+    }
+
+    // Giới hạn kích thước trước khi cấp bộ nhớ, kể cả khi trang PDF rất lớn.
+    const longEdge = Math.max(originalWidth, originalHeight)
+    async function render(edge) {
+      const width = Math.max(1, Math.round(originalWidth / longEdge * edge))
+      const height = Math.max(1, Math.round(originalHeight / longEdge * edge))
+      const { data } = await page.render({ width, height })
+      const png = PNG.sync.write({ width, height, data }, { colorType: 2 })
+      return { width, height, png }
+    }
+    let image = await render(MAX_PAGE_EDGE)
+    // Ảnh scan nhiều chi tiết có thể quá lớn khi chuyển sang Base64 qua MCP.
+    if (image.png.length > 3 * 1024 * 1024) image = await render(960)
+    return { ...image, total_pages: total, page: pageNumber, next_page: pageNumber < total ? pageNumber + 1 : null }
+  } catch (error) {
+    if (error instanceof CanvasError) throw error
+    if (error?.message === 'Password required or incorrect password') {
+      throw new CanvasError('PDF_PASSWORD_REQUIRED', 'PDF cần mật khẩu. Mở tệp trên UET-LMS để đọc.')
+    }
+    throw new CanvasError('INVALID_PDF', 'Không dựng được ảnh trang PDF.')
+  } finally {
+    // PDFium đóng mọi trang đang mở khi giải phóng tài liệu.
+    document?.destroy()
+    library.destroy()
+  }
+}
 
 export async function readPdfPages(bytes, startPage, maxPages) {
   const { getDocument } = await import('unpdf/pdfjs')

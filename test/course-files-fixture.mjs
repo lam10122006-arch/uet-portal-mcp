@@ -8,7 +8,7 @@ const cdn = 'https://cdn-files.uet.vnu.edu.vn'
 function createPdf() {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R 5 0 R 8 0 R] /Count 3 >>',
+    '<< /Type /Pages /Kids [3 0 R 5 0 R 8 0 R 10 0 R] /Count 4 >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>',
     '',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>',
@@ -16,15 +16,22 @@ function createPdf() {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 70000 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 9 0 R >>',
     '',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Scan 12 0 R >> >> /Contents 11 0 R >>',
+    '',
+    '',
   ]
   const pageCommands = [
     [3, 'BT /F1 12 Tf 72 720 Td (Laboratory 2: Basic combinational circuits) Tj ET'],
     [5, 'BT /F1 12 Tf 72 720 Td (Comparator, priority encoder and barrel shifter) Tj ET'],
     [8, 'BT /F1 12 Tf 72 720 Td (' + 'A'.repeat(8000) + ') Tj 0 -20 Td (Phan tiep theo) Tj ET'],
+    [10, 'q 612 0 0 792 0 0 cm /Scan Do Q'],
   ]
   for (const [index, commands] of pageCommands) {
     objects[index] = '<< /Length ' + commands.length + ' >>\nstream\n' + commands + '\nendstream'
   }
+  // Trang scan có bốn ô màu và không có lớp chữ để phân biệt với trích văn bản.
+  const pixels = 'FF000000FF000000FFFFFF00>'
+  objects[11] = '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ' + pixels.length + ' >>\nstream\n' + pixels + '\nendstream'
   let output = '%PDF-1.4\n'
   const offsets = [0]
   for (let index = 0; index < objects.length; index++) {
@@ -32,9 +39,9 @@ function createPdf() {
     output += (index + 1) + ' 0 obj\n' + objects[index] + '\nendobj\n'
   }
   const xref = Buffer.byteLength(output)
-  output += 'xref\n0 10\n0000000000 65535 f \n'
+  output += 'xref\n0 13\n0000000000 65535 f \n'
   output += offsets.slice(1).map((offset) => String(offset).padStart(10, '0') + ' 00000 n \n').join('')
-  output += 'trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n'
+  output += 'trailer\n<< /Size 13 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n'
   return Buffer.from(output)
 }
 

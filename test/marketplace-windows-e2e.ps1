@@ -187,7 +187,7 @@ try {
     if ($uetServers.Count -ne 1) { throw "Cần đúng một server UET; thực tế: $($servers.name -join ', ')" }
     if ($servers.Count -ne 1) { throw 'Codex home cô lập vẫn nạp MCP ngoài UET.' }
     $tools = @($uetServers[0].tools.PSObject.Properties.Value | ForEach-Object { $_.name })
-    foreach ($tool in @('open_token_setup', 'check_connection', 'list_upcoming_assignments', 'list_course_files', 'read_course_pdf')) {
+    foreach ($tool in @('open_token_setup', 'check_connection', 'list_upcoming_assignments', 'list_course_files', 'read_course_pdf', 'read_course_pdf_page')) {
         if ($tools -notcontains $tool) { throw "MCP không khởi tạo đủ công cụ: thiếu $tool; có $($tools -join ', ')" }
     }
     $cacheRoot = Join-Path $codexHome 'plugins/cache'

@@ -18,7 +18,12 @@ await build({
 
 const bundledLicenses = ['@modelcontextprotocol/core', '@modelcontextprotocol/server', '@opentelemetry/api', 'zod', 'unpdf']
   .map((name) => `${name}/LICENSE`)
-bundledLicenses.push('unpdf/dist/licenses/LICENSE_PDFJS')
+bundledLicenses.push(
+  'unpdf/dist/licenses/LICENSE_PDFJS',
+  '@hyzyla/pdfium/LICENSE.md',
+  '@hyzyla/pdfium/THIRD_PARTY_NOTICES.md',
+  'pngjs/LICENSE',
+)
 for (const name of bundledLicenses) {
   const license = await readFile(`node_modules/${name}`, 'utf8')
   const comment = license.split(/\r?\n/).map((line) => `// ${line}`.trimEnd()).join('\n')

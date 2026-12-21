@@ -117,6 +117,7 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `list_course_members` | Một trang thành viên theo `course_id`, gồm tên hiển thị, ID Canvas và vai trò nếu được cung cấp. Có thể lọc theo tên hoặc vai trò. |
 | `list_course_files` | Liệt kê hoặc tìm theo tên trong mục Files của môn học. Trả ID tệp, tên, loại, dung lượng và liên kết xem trên UET-LMS. |
 | `read_course_pdf` | Trích văn bản PDF theo trang, dùng ID tệp từ danh sách hoặc tham số `preview` trong liên kết UET-LMS. |
+| `read_course_pdf_page` | Xem ảnh một trang PDF để đọc bản scan, công thức, bảng và sơ đồ. |
 | `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
 | `list_upcoming_assignments` | Bài tập chưa hoàn thành sắp đến hạn trên các môn của tài khoản, theo thứ tự hạn nộp gần nhất. Gồm tên bài, môn, hạn nộp và liên kết Canvas. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
@@ -149,7 +150,9 @@ Dùng `list_courses` để chọn môn học rồi gọi `list_course_members` v
 
 Hỏi Codex “Đọc Lab2.pdf môn Thiết kế số và vi xử lý”. Dùng `list_course_files` với `course_id` và một phần tên tệp qua `query`. Nếu kết quả có `next_cursor`, truyền giá trị đó vào `cursor` để đọc tiếp với cùng truy vấn. [API Files của Canvas](https://developerdocs.instructure.com/services/canvas/resources/files)
 
-Gọi `read_course_pdf` với `course_id` và `file_id`. Công cụ mặc định đọc 3 trang từ trang 1, tối đa 5 trang mỗi lần. Dùng `next_page` làm `start_page` để đọc tiếp. PDF được giới hạn ở 20 MiB và văn bản mỗi trang tối đa 8.000 ký tự. Tệp scan hoặc sơ đồ chỉ có ảnh cần mở trực tiếp trên UET-LMS để xem.
+Gọi `read_course_pdf` với `course_id` và `file_id`. Công cụ mặc định đọc 3 trang từ trang 1, tối đa 5 trang mỗi lần. Dùng `next_page` làm `start_page` để đọc tiếp. PDF được giới hạn ở 20 MiB và văn bản mỗi trang tối đa 8.000 ký tự.
+
+Với bản scan, công thức, sơ đồ hoặc trang chỉ trích được tiêu đề, gọi `read_course_pdf_page` với cùng hai ID và `page` (mặc định 1). Mỗi lần gọi trả một ảnh PNG, kích thước ảnh, số trang hiện tại, tổng số trang và `next_page`. Plugin dựng ảnh trên máy với cạnh dài tối đa 1.600 pixel, giảm xuống 960 pixel nếu ảnh vượt 3 MiB. Cần dùng ứng dụng MCP và mô hình hỗ trợ ảnh để đọc nội dung hoặc chuyển công thức sang LaTeX.
 
 ### Đọc Hộp thư và tin đã gửi
 
