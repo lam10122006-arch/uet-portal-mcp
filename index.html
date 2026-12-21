@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>UET Portal MCP – Kết nối UET-LMS với Codex</title>
+  <meta name="description" content="Cài UET Portal MCP cho Codex trên Windows. Tra cứu môn học, xem hạn nộp, đọc tài liệu và tìm thành viên lớp bằng tiếng Việt.">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body id="dau-trang">
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="symbols">
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></symbol>
+    <symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.8-.25.8-.56v-2.18c-3.23.7-3.9-1.36-3.9-1.36-.53-1.34-1.3-1.69-1.3-1.69-1.05-.72.08-.7.08-.7 1.17.08 1.78 1.19 1.78 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.74-1.55-2.58-.3-5.29-1.3-5.29-5.74 0-1.27.45-2.31 1.2-3.13-.12-.29-.52-1.48.11-3.08 0 0 .98-.31 3.2 1.19a11.15 11.15 0 0 1 5.8 0c2.21-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.79.12 3.08a4.5 4.5 0 0 1 1.19 3.13c0 4.46-2.72 5.43-5.3 5.72.42.36.79 1.07.79 2.16v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#dau-trang"><img src="assets/logo.svg" alt="" width="32" height="32">UET Portal MCP</a>
+      <nav aria-label="Điều hướng chính">
+        <a href="#huong-dan">Hướng dẫn</a><a href="#cau-lenh">Câu lệnh mẫu</a><a href="#faq">Câu hỏi thường gặp</a>
+      </nav>
+      <a class="github" href="https://github.com/lam10122006-arch/uet-portal-mcp"><svg aria-hidden="true" class="icon"><use href="#gh"/></svg>GitHub <svg aria-hidden="true" class="icon"><use href="#out"/></svg></a>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="intro">
+      <div class="intro">
+        <h1 id="intro">UET Portal MCP</h1>
+        <p>Kết nối UET-LMS với Codex để xem hạn nộp, đọc tài liệu và tra cứu thông tin lớp học ngay trong cuộc trò chuyện.</p>
+        <div class="actions">
+          <a class="btn primary" data-install href="assets/Install-UET-Portal.zip" download><svg aria-hidden="true" class="icon"><use href="#download"/></svg>Cài đặt cho Codex</a>
+          <a class="btn" href="#huong-dan">Xem hướng dẫn <svg aria-hidden="true" class="icon"><use href="#down"/></svg></a>
+        </div>
+        <small>Hỗ trợ Windows x64 và ARM64 · Cần Codex và Git</small>
+      </div>
+      <div class="demo" role="group" aria-label="Ví dụ hội thoại với dữ liệu minh họa">
+        <div class="demo-head"><strong><img src="assets/logo.svg" width="20" height="20" alt="">Codex</strong><span>Ví dụ minh họa</span></div>
+        <div id="conversation" aria-live="polite">
+          <p class="question">Tuần này tôi có bài nào sắp đến hạn?</p>
+          <p class="answer">Bạn có 2 bài cần nộp trong tuần này.</p>
+          <ul><li><b>Lab 2 · Thiết kế số</b><span>Thứ 4, 23:59</span></li><li><b>Bài tập 7 · Kỹ thuật điều khiển</b><span>Thứ 6, 17:00</span></li></ul>
+        </div>
+        <div class="demo-foot">
+          <button type="button" class="sample-copy" data-copy="#conversation .question"><svg aria-hidden="true" class="icon"><use href="#copy"/></svg>Sao chép câu hỏi</button>
+          <div class="controls"><button type="button" aria-label="Ví dụ trước" id="prev"><svg aria-hidden="true" class="icon"><use href="#next"/></svg></button><span id="position">1 / 3</span><button type="button" aria-label="Ví dụ tiếp theo" id="next-sample"><svg aria-hidden="true" class="icon"><use href="#next"/></svg></button></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="columns">
+      <section id="huong-dan">
+        <h2>Hướng dẫn sử dụng</h2>
+        <ol>
+          <li><h3>Chuẩn bị máy Windows</h3>
+            <p>Cài <a href="https://developers.openai.com/codex/app/windows/">Codex desktop</a> và <a href="https://git-scm.com/install/windows">Git cho Windows</a>. Đăng nhập Codex. Plugin đã có sẵn Node.js.</p>
+          </li>
+          <li><h3>Cài plugin vào Codex</h3>
+            <p><a href="assets/Install-UET-Portal.zip" download>Tải bộ cài</a>, giải nén và chạy <code>Install-UET-Portal.cmd</code>. Tệp này thêm nguồn GitHub và mở UET Portal trong Codex. Chọn <b>Cài (Install)</b> rồi <b>Thiết lập (Setup)</b>.</p>
+            <p>Đã thêm nguồn? <a href="codex://plugins/install/uet-portal-mcp?marketplace=uet-portal">Mở trong Codex <svg aria-hidden="true" class="icon"><use href="#out"/></svg></a></p>
+          </li>
+          <li><h3>Kết nối tài khoản UET-LMS</h3>
+            <p>Đăng nhập <a href="https://portal.uet.vnu.edu.vn/">UET-LMS</a> bằng VNU Mail. Vào <b>Tài khoản → Cài đặt → Approved Integrations</b> để kiểm tra quyền truy cập.</p>
+            <p>Chỉ nhập token được cấp vào biểu mẫu <code>127.0.0.1</code> do Codex mở trên máy bạn, rồi chọn <b>Lưu và kết nối</b>. Không dán token vào chat.</p>
+            <p>Nếu chưa thấy biểu mẫu, mở chat mới và yêu cầu Codex mở trang nhập token UET Portal.</p>
+          </li>
+          <li><h3>Bắt đầu trò chuyện</h3><p>Mở chat mới trong Codex và nhập “Kiểm tra kết nối UET Portal”. Khi kết nối thành công, thử một trong các câu lệnh mẫu.</p></li>
+        </ol>
+      </section>
+      <section id="cau-lenh">
+        <h2>Câu lệnh mẫu</h2>
+        <p>Chọn một câu để sao chép và dán vào Codex.</p>
+        <div class="prompts">
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Liệt kê các môn tôi đang học.</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Tôi có bài tập nào đến hạn trong 7 ngày tới?</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Tóm tắt thông báo mới của tất cả các môn.</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Tìm sinh viên tên Anh trong lớp Mạng máy tính.</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Ai là giảng viên lớp Thiết kế số và Vi xử lý?</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Tóm tắt 5 trang đầu của Lab2.pdf môn Thiết kế số và Vi xử lý.</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Giải thích công thức ở trang 2 của Lab2.pdf.</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+          <button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>Kiểm tra các tin nhắn chưa đọc trên UET Portal.</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button>
+        </div>
+      </section>
+    </div>
+    <section id="faq">
+      <h2>Câu hỏi thường gặp</h2>
+      <details><summary>Chưa có quyền API thì làm thế nào?</summary><p>Liên hệ quản trị viên UET-LMS nếu bạn chưa được cấp quyền hoặc mục cấp token bị khóa. Bản này dành cho thử nghiệm cá nhân trên tài khoản của bạn. Theo <a href="https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth">hướng dẫn Canvas</a>, tích hợp cho nhiều người dùng cần OAuth do trường cấp.</p></details>
+      <details><summary>Token được lưu ở đâu?</summary><p>Plugin xác minh token với UET-LMS rồi lưu trên máy bằng Windows DPAPI. Trang giới thiệu này không nhận token. Liên kết thiết lập chỉ dùng một lần trong 5 phút. Nếu hết hạn, hãy yêu cầu Codex mở lại trang nhập token UET Portal.</p></details>
+      <details><summary>Codex không tự mở sau khi chạy bộ cài?</summary><p>Kiểm tra Git và cập nhật Codex desktop. Nếu đã thêm nguồn, vào <b>Plugins</b> và tìm <b>UET Portal</b> hoặc <a href="codex://plugins/install/uet-portal-mcp?marketplace=uet-portal">Mở trong Codex <svg aria-hidden="true" class="icon"><use href="#out"/></svg></a>. Bạn cũng có thể <button class="text" data-cli>cài bằng dòng lệnh</button>.</p></details>
+      <details><summary>Plugin có đọc được PDF scan và công thức không?</summary><p>Có. Hãy chỉ rõ môn học, tên tệp và số trang. Với tệp PDF tối đa 20 MiB, plugin có thể trích văn bản 5 trang mỗi lần hoặc mở từng trang dưới dạng ảnh. Chọn mô hình hỗ trợ ảnh để đọc công thức, sơ đồ và bản scan. Hãy đối chiếu ký hiệu với tài liệu gốc.</p></details>
+      <details><summary>Cập nhật plugin như thế nào?</summary><p>Chạy lệnh dưới đây trong PowerShell rồi mở một cuộc trò chuyện mới trong Codex.</p><button type="button" class="prompt" data-copy title="Sao chép câu lệnh"><span>codex plugin marketplace upgrade uet-portal</span><svg aria-hidden="true" class="icon"><use href="#copy"/></svg></button></details>
+    </section>
+  </main>
+  <footer><div class="wrap bar"><span>Dự án độc lập, không phải sản phẩm chính thức của UET.</span><a href="https://github.com/lam10122006-arch/uet-portal-mcp/issues">Báo lỗi <svg aria-hidden="true" class="icon"><use href="#out"/></svg></a><a href="#dau-trang">Về đầu trang ↑</a></div></footer>
+
+  <dialog aria-labelledby="dialog-title">
+    <button type="button" id="close-install" aria-label="Đóng"><svg aria-hidden="true" class="icon"><use href="#close"/></svg></button>
+    <h2 id="dialog-title">Cài đặt cho Codex</h2>
+    <p>Dành cho Windows x64 và ARM64 có <a href="https://developers.openai.com/codex/app/windows/">Codex desktop</a> và <a href="https://git-scm.com/install/windows">Git</a>.</p>
+    <p>Bạn cần quyền API UET-LMS để kết nối tài khoản cá nhân.</p>
+    <div class="choices"><button type="button" aria-pressed="true">Bộ cài Windows</button><button type="button" aria-pressed="false">Dòng lệnh</button></div>
+    <div id="windows">
+      <p>Giải nén và chạy <a href="https://github.com/lam10122006-arch/uet-portal-mcp/blob/main/Install-UET-Portal.cmd"><code>Install-UET-Portal.cmd</code></a> để thêm nguồn GitHub. Trong Codex, chọn <b>Cài (Install)</b> rồi <b>Thiết lập (Setup)</b>.</p>
+      <a class="btn primary" href="assets/Install-UET-Portal.zip" download><svg aria-hidden="true" class="icon"><use href="#download"/></svg>Tải bộ cài (.zip)</a>
+      <p>Đã thêm nguồn? <a href="codex://plugins/install/uet-portal-mcp?marketplace=uet-portal">Mở trong Codex <svg aria-hidden="true" class="icon"><use href="#out"/></svg></a></p>
+    </div>
+    <div id="cli" hidden>
+      <p>Chạy hai lệnh sau trong PowerShell với <a href="https://developers.openai.com/codex/cli/">Codex CLI</a> đã cài.</p>
+      <pre id="cmd">codex plugin marketplace add lam10122006-arch/uet-portal-mcp --ref main
+codex plugin add uet-portal-mcp@uet-portal</pre>
+      <button class="btn primary" type="button" data-copy="#cmd"><svg aria-hidden="true" class="icon"><use href="#copy"/></svg>Sao chép hai lệnh</button>
+      <p>Mở chat mới và nhập “Mở trang nhập token UET Portal”.</p>
+    </div>
+    <div class="status" role="status"></div>
+  </dialog>
+  <div class="status" role="status"></div>
+</body>
+</html>
