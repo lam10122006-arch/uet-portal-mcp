@@ -1,6 +1,6 @@
 # UET Portal MCP
 
-[Website UET Portal MCP – Cài đặt cho Codex và hướng dẫn sử dụng](https://lam10122006-arch.github.io/uet-portal-mcp/)
+[Website UET Portal MCP – Cài đặt cho Codex và hướng dẫn sử dụng](https://uet-mcp.pages.dev/)
 
 Máy chủ MCP cục bộ kết nối với Codex qua `stdio`. Bạn có thể xem môn học, thành viên lớp, bài tập, thông báo và thảo luận, nộp bài, thao tác với phản hồi và đọc hoặc gửi tin Hộp thư trong phạm vi quyền Canvas của tài khoản. [Cổng UET-LMS](https://portal.uet.vnu.edu.vn/)
 
