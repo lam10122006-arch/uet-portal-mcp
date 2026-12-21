@@ -22,6 +22,13 @@ function enrollmentRole(value) {
   const key = value.trim().toLowerCase().replace(/enrollment$/, '')
   return Object.hasOwn(COURSE_ROLES, key) ? key : undefined
 }
+
+function memberRoles(member) {
+  if (!Array.isArray(member.enrollments)) return []
+  return member.enrollments
+    .map(enrollment => enrollmentRole(enrollment?.role) ?? enrollmentRole(enrollment?.type))
+    .filter(Boolean)
+}
 const FILE_CDN_ORIGINS = new Set(['https://cdn-files.uet.vnu.edu.vn', 'https://s3.evgcloud.net'])
 
 const httpErrors = {
@@ -189,6 +196,13 @@ export class CanvasApi {
       invalidResponse: 'UET-LMS không trả về danh sách thành viên lớp hợp lệ.',
     })
     if (localQuery) page.items = page.items.filter(member => searchKey(member.name).includes(localQuery))
+    // Bộ lọc theo loại ghi danh có thể trả cả vai trò con. Ưu tiên nhãn cụ thể nếu Canvas cung cấp.
+    if (role) {
+      page.items = page.items.filter(member => {
+        const roles = memberRoles(member)
+        return !roles.length || roles.includes(role)
+      })
+    }
     return page
   }
 
@@ -205,11 +219,7 @@ export class CanvasApi {
       for (const member of page.items) {
         const id = String(member.id)
         if (!members.has(id)) members.set(id, new Set())
-        if (!Array.isArray(member.enrollments)) continue
-        for (const enrollment of member.enrollments) {
-          const role = enrollmentRole(enrollment?.role) ?? enrollmentRole(enrollment?.type)
-          if (role) members.get(id).add(role)
-        }
+        for (const role of memberRoles(member)) members.get(id).add(role)
       }
       cursor = page.next_cursor
     } while (cursor)

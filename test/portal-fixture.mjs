@@ -275,6 +275,13 @@ globalThis.fetch = async (url, options) => {
       } else if (type) assert.ok(['teacher', 'ta', 'student'].includes(type))
       if (page) {
         assert.equal(page, 'roles/two')
+        // Canvas có thể trả cả vai trò tùy chỉnh kế thừa loại ghi danh đang lọc.
+        if (type === 'teacher' || type === 'student') {
+          const enrollment = type === 'teacher'
+            ? { role: 'Supervisor', type: 'TeacherEnrollment' }
+            : { role: 'Read-Only', type: 'StudentEnrollment' }
+          return Response.json([{ id: '902', name: 'Nguyễn Ánh 😀', enrollments: [enrollment] }])
+        }
         return Response.json([])
       }
       const next = new URL(url)

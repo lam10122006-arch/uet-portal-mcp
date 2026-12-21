@@ -63436,6 +63436,10 @@ function enrollmentRole(value) {
   const key = value.trim().toLowerCase().replace(/enrollment$/, "");
   return Object.hasOwn(COURSE_ROLES, key) ? key : void 0;
 }
+function memberRoles(member) {
+  if (!Array.isArray(member.enrollments)) return [];
+  return member.enrollments.map((enrollment) => enrollmentRole(enrollment?.role) ?? enrollmentRole(enrollment?.type)).filter(Boolean);
+}
 var FILE_CDN_ORIGINS = /* @__PURE__ */ new Set(["https://cdn-files.uet.vnu.edu.vn", "https://s3.evgcloud.net"]);
 var httpErrors = {
   401: ["UNAUTHORIZED", "UET-LMS t\u1EEB ch\u1ED1i token. Ki\u1EC3m tra h\u1EA1n v\xE0 n\u01A1i c\u1EA5p token."],
@@ -63590,6 +63594,12 @@ var CanvasApi = class {
       invalidResponse: "UET-LMS kh\xF4ng tr\u1EA3 v\u1EC1 danh s\xE1ch th\xE0nh vi\xEAn l\u1EDBp h\u1EE3p l\u1EC7."
     });
     if (localQuery) page.items = page.items.filter((member) => searchKey(member.name).includes(localQuery));
+    if (role) {
+      page.items = page.items.filter((member) => {
+        const roles = memberRoles(member);
+        return !roles.length || roles.includes(role);
+      });
+    }
     return page;
   }
   async courseRoles(courseId2, query) {
@@ -63605,11 +63615,7 @@ var CanvasApi = class {
       for (const member of page.items) {
         const id = String(member.id);
         if (!members2.has(id)) members2.set(id, /* @__PURE__ */ new Set());
-        if (!Array.isArray(member.enrollments)) continue;
-        for (const enrollment of member.enrollments) {
-          const role = enrollmentRole(enrollment?.role) ?? enrollmentRole(enrollment?.type);
-          if (role) members2.get(id).add(role);
-        }
+        for (const role of memberRoles(member)) members2.get(id).add(role);
       }
       cursor = page.next_cursor;
     } while (cursor);
