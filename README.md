@@ -41,6 +41,14 @@ Nếu phiên đang dùng `UET_PORTAL_TOKEN`, Codex kiểm tra kết nối hiện
 
 Canvas dành token tạo thủ công cho thử nghiệm bằng tài khoản của chính người dùng. Ứng dụng tích hợp cho nhiều người dùng cần OAuth Canvas và thông tin đăng ký ứng dụng do trường cấp. [Hướng dẫn xác thực Canvas](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth) · [Chính sách API Canvas](https://www.instructure.com/policies/canvas-api-policy)
 
+### Nhận thông báo qua email (tùy chọn)
+
+Khi lần đầu thiết lập trên Windows bằng **Thiết lập (Setup)**, sau khi lưu token, hãy quay lại chat báo “Tôi đã lưu token”. Codex kiểm tra kết nối rồi hỏi bạn có muốn nhận email không. Chọn **Bỏ qua** để dùng plugin bình thường. Khi máy đã có tệp token, Codex không hỏi lại lúc đổi token.
+
+Nếu chọn **Có, thiết lập email**, bạn cần kết nối Gmail có quyền gửi thư và có tính năng lập lịch cục bộ trong Codex. Xác nhận địa chỉ nhận và lịch trước khi bật. Lịch đề xuất kiểm tra các môn đang học mỗi 4 giờ, báo thông báo mới, thay đổi hạn nộp và nhắc một lần trong 24 giờ trước hạn với bài chưa nộp. Máy cần bật, có mạng và Codex đang chạy. Plugin không tự gửi thư khi cài đặt.
+
+Bạn có thể yêu cầu Codex “Bật email thông báo UET Portal”, “Đổi lịch email UET Portal” hoặc “Tắt email thông báo UET Portal” bất cứ lúc nào.
+
 ### Cập nhật plugin
 
 Chạy lệnh sau rồi mở chat Codex mới. [Lệnh marketplace của Codex](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-plugin-marketplace)

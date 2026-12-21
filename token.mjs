@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { CanvasError } from './canvas.mjs'
@@ -11,6 +11,11 @@ function tokenFilePath() {
   if (process.platform !== 'win32') return undefined
   const dataDirectory = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
   return join(dataDirectory, 'UET Portal MCP', 'uet-portal.token')
+}
+
+export function hasStoredPortalToken() {
+  const tokenFile = tokenFilePath()
+  return Boolean(tokenFile && existsSync(tokenFile))
 }
 
 function runDpapi(input, operation) {

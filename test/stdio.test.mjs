@@ -717,6 +717,10 @@ test('lưu token từ trang cài đặt và đọc lại bằng MCP trên Window
     for (let index = 0; index < 2; index += 1) {
       const setup = await client.callTool({ name: 'open_token_setup', arguments: {} })
       assert.ok(setup.structuredContent?.url, 'Cần nhận được liên kết thiết lập trên máy')
+      assert.equal(setup.structuredContent.first_setup, index === 0, 'Chỉ đánh dấu lần đầu khi chưa lưu tệp token')
+      assert.doesNotMatch(JSON.stringify(setup), /uet-portal\.token/)
+      const repeated = await client.callTool({ name: 'open_token_setup', arguments: {} })
+      assert.deepEqual(repeated.structuredContent, setup.structuredContent, 'Mở lại trang chưa lưu phải giữ nguyên trạng thái')
       const url = new URL(setup.structuredContent.url)
       assert.equal(url.hostname, '127.0.0.1')
 

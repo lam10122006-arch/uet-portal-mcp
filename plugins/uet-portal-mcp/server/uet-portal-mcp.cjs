@@ -64248,6 +64248,10 @@ function tokenFilePath() {
   const dataDirectory = process.env.LOCALAPPDATA || (0, import_node_path.join)((0, import_node_os.homedir)(), "AppData", "Local");
   return (0, import_node_path.join)(dataDirectory, "UET Portal MCP", "uet-portal.token");
 }
+function hasStoredPortalToken() {
+  const tokenFile = tokenFilePath();
+  return Boolean(tokenFile && (0, import_node_fs.existsSync)(tokenFile));
+}
 function runDpapi(input, operation) {
   const powershell = (0, import_node_path.join)(process.env.SystemRoot || "C:\\Windows", "System32/WindowsPowerShell/v1.0/powershell.exe");
   const script = [
@@ -64458,7 +64462,7 @@ function createServer2() {
     saveToken: storePortalToken
   });
   const server = new McpServer(
-    { name: "uet-portal", version: "1.4.0" },
+    { name: "uet-portal", version: "1.5.0" },
     { instructions: [
       "Khi \u0111\u01B0\u1EE3c y\xEAu c\u1EA7u thi\u1EBFt l\u1EADp token tr\xEAn Windows, g\u1ECDi open_token_setup v\xE0 g\u1EEDi li\xEAn k\u1EBFt \u0111\u1EC3 ng\u01B0\u1EDDi d\xF9ng t\u1EF1 nh\u1EADp trong tr\xECnh duy\u1EC7t.",
       "D\xF9ng list_courses \u0111\u1EC3 l\u1EA5y course_id, list_assignments \u0111\u1EC3 l\u1EA5y assignment_id, list_discussions \u0111\u1EC3 l\u1EA5y topic_id v\xE0 list_discussion_entries \u0111\u1EC3 l\u1EA5y ID b\xE0i \u0111\u0103ng.",
@@ -64503,7 +64507,8 @@ function createServer2() {
     if (process.env.UET_PORTAL_TOKEN?.trim()) {
       throw new CanvasError("TOKEN_ENVIRONMENT_ACTIVE", "Phi\xEAn n\xE0y d\xF9ng token t\u1EEB UET_PORTAL_TOKEN. G\u1EE1 bi\u1EBFn n\xE0y kh\u1ECFi c\u1EA5u h\xECnh MCP r\u1ED3i kh\u1EDFi \u0111\u1ED9ng l\u1EA1i tr\u01B0\u1EDBc khi m\u1EDF trang nh\u1EADp token.");
     }
-    return openTokenSetup();
+    const firstSetup = !hasStoredPortalToken();
+    return { ...await openTokenSetup(), first_setup: firstSetup };
   }, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   registerTool("check_connection", "Ki\u1EC3m tra token v\xE0 tr\u1EA3 v\u1EC1 t\xEAn t\xE0i kho\u1EA3n UET-LMS \u0111ang k\u1EBFt n\u1ED1i.", strictObject({}), async () => {
     const profile = await api.profile();
