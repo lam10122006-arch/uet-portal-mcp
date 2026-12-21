@@ -53,6 +53,7 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'list_assignments',
       'list_course_files',
       'list_course_members',
+      'list_course_roles',
       'list_courses',
       'list_discussion_entries',
       'list_discussions',
@@ -436,6 +437,104 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       name: 'list_assignments', arguments: { course_id: '../accounts' },
     })
     assert.equal(invalid.isError, true)
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_courses tìm lớp theo một phần mã lớp và trả rỗng khi không khớp', async () => {
+  const client = new Client({ name: 'uet-course-query-test', version: '1.0.0' })
+  try {
+    await client.connect(await createFixtureTransport())
+    const matched = await client.callTool({ name: 'list_courses', arguments: { query: '  int220  ' } })
+    assert.notEqual(matched.isError, true)
+    assert.deepEqual(matched.structuredContent.items.map(({ id }) => id), ['9007199254740993'])
+    const empty = await client.callTool({ name: 'list_courses', arguments: { query: 'Mã lớp không tồn tại' } })
+    assert.notEqual(empty.isError, true)
+    assert.deepEqual(empty.structuredContent.items, [])
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_course_members nhận nhãn vai trò Portal, giữ bộ lọc tìm kiếm và phân trang', async () => {
+  const client = new Client({ name: 'uet-role-filters-test', version: '1.0.0' })
+  try {
+    await client.connect(await createFixtureTransport())
+    for (const role of ['supervisor', 'Supervisor', 'read-only', 'Read-Only', 'Teacher', 'TA', 'Student', 'All Roles']) {
+      const args = { course_id: '8802', role, query: '  Nguyễn Ánh 😀  ', limit: 1 }
+      const first = await client.callTool({ name: 'list_course_members', arguments: args })
+      assert.notEqual(first.isError, true, role)
+      assert.deepEqual(first.structuredContent.items.map(({ id }) => id), ['901'])
+      assert.equal(first.structuredContent.has_more, true)
+      assert.equal(first.structuredContent.next_cursor, 'roles/two')
+      const second = await client.callTool({
+        name: 'list_course_members', arguments: { ...args, cursor: first.structuredContent.next_cursor },
+      })
+      assert.deepEqual(second.structuredContent, { course_id: '8802', items: [], has_more: false, next_cursor: null })
+    }
+  } finally {
+    await client.close()
+  }
+})
+
+test('list_course_roles tự đọc hết các trang và đếm duy nhất từng người trong từng vai trò', async () => {
+  const client = new Client({ name: 'uet-role-summary-test', version: '1.0.0' })
+  const roleLabels = [
+    ['student', 'Student'], ['teacher', 'Teacher'], ['supervisor', 'Supervisor'],
+    ['read-only', 'Read-Only'], ['ta', 'TA'], ['designer', 'Designer'], ['observer', 'Observer'],
+  ]
+  const rows = (counts) => roleLabels.map(([role, label]) => ({ role, label, count: counts[role] ?? 0 }))
+  try {
+    await client.connect(await createFixtureTransport())
+    const tool = (await client.listTools()).tools.find(({ name }) => name === 'list_course_roles')
+    assert.ok(tool, 'Cần công bố công cụ đếm vai trò lớp')
+    assert.equal(tool.annotations.readOnlyHint, true)
+    assert.equal(tool.outputSchema.additionalProperties, false)
+    assert.deepEqual([...tool.outputSchema.required].sort(), ['course_id', 'total', 'roles', 'unclassified'].sort())
+    const summary = await client.callTool({ name: tool.name, arguments: { course_id: '8801' } })
+    assert.notEqual(summary.isError, true)
+    assert.deepEqual(summary.structuredContent, {
+      course_id: '8801', total: 8, unclassified: 2,
+      roles: rows({ student: 2, teacher: 1, supervisor: 1, 'read-only': 1, ta: 1, observer: 1 }),
+    })
+    assert.equal(summary.content[0].text, JSON.stringify(summary.structuredContent))
+    assert.doesNotMatch(JSON.stringify(summary), /private-role|SIS-PRIVATE|private-grades|enrollments|Người giám sát|Đa vai trò/)
+
+    const filtered = await client.callTool({ name: tool.name, arguments: { course_id: 8801, query: '  Nguyễn 😀  ' } })
+    assert.deepEqual(filtered.structuredContent, {
+      course_id: '8801', total: 2, unclassified: 0, roles: rows({ teacher: 1, student: 1 }),
+    })
+    const empty = await client.callTool({ name: tool.name, arguments: { course_id: '8803' } })
+    assert.deepEqual(empty.structuredContent, { course_id: '8803', total: 0, roles: rows({}), unclassified: 0 })
+    // Một ký tự được lọc cục bộ, fixture sẽ từ chối nếu gửi search_term xuống Canvas.
+    const oneCharacter = await client.callTool({ name: tool.name, arguments: { course_id: '8801', query: 'Đ' } })
+    assert.deepEqual(oneCharacter.structuredContent, {
+      course_id: '8801', total: 3, unclassified: 0,
+      roles: rows({ student: 1, teacher: 1, 'read-only': 1, ta: 1 }),
+    })
+    const memberArgs = { course_id: '8801', query: 'đ', limit: 50 }
+    const members = await client.callTool({ name: 'list_course_members', arguments: memberArgs })
+    assert.notEqual(members.isError, true)
+    assert.deepEqual(members.structuredContent.items.map(({ id }) => id), ['902', '903'])
+    const moreMembers = await client.callTool({
+      name: 'list_course_members', arguments: { ...memberArgs, cursor: members.structuredContent.next_cursor },
+    })
+    assert.notEqual(moreMembers.isError, true)
+    assert.deepEqual(moreMembers.structuredContent.items.map(({ id }) => id), ['903', '904'])
+    for (const [course_id, code, http_status] of [['8804', 'UNAUTHORIZED', 401], ['8805', 'FORBIDDEN', 403]]) {
+      const denied = await client.callTool({ name: tool.name, arguments: { course_id } })
+      assert.equal(denied.isError, true)
+      const error = JSON.parse(denied.content[0].text)
+      assert.equal(error.code, code)
+      assert.equal(error.http_status, http_status)
+      assert.doesNotMatch(JSON.stringify(denied), /private-auth-error|roles|Người giám sát|private-role/)
+    }
+    for (const args of [{}, { course_id: '../9' }, { course_id: '8801', query: '  ' }, { course_id: '8801', role: 'teacher' }]) {
+      const invalid = await client.callTool({ name: tool.name, arguments: args })
+      assert.equal(invalid.isError, true)
+      assert.match(invalid.content[0].text, /Input validation error/)
+    }
   } finally {
     await client.close()
   }

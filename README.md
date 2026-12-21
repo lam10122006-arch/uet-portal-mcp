@@ -115,6 +115,7 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `open_token_setup` | Liên kết mở trang nhập token cục bộ trên Windows. |
 | `list_courses` | ID, mã, tên và thời gian môn học. Có thể lọc theo `enrollment_state`. |
 | `list_course_members` | Một trang thành viên theo `course_id`, gồm tên hiển thị, ID Canvas và vai trò nếu được cung cấp. Có thể lọc theo tên hoặc vai trò. |
+| `list_course_roles` | Đếm người theo bảy vai trò trong People của một lớp, có thể tìm theo tên. |
 | `list_course_files` | Liệt kê hoặc tìm theo tên trong mục Files của môn học. Trả ID tệp, tên, loại, dung lượng và liên kết xem trên UET-LMS. |
 | `read_course_pdf` | Trích văn bản PDF theo trang, dùng ID tệp từ danh sách hoặc tham số `preview` trong liên kết UET-LMS. |
 | `read_course_pdf_page` | Xem ảnh một trang PDF để đọc bản scan, công thức, bảng và sơ đồ. |
@@ -144,7 +145,11 @@ Hỏi Codex “Tuần tới tôi còn bài nào phải nộp trên UET-LMS?”. 
 
 ### Xem thành viên lớp
 
-Dùng `list_courses` để chọn môn học rồi gọi `list_course_members` với `course_id`. Có thể truyền một phần tên qua `query` hoặc lọc bằng `role` với giá trị `student` (sinh viên), `teacher` (giảng viên), `ta` (trợ giảng), `observer` (người quan sát) hoặc `designer` (người thiết kế khóa học). Canvas áp dụng quyền xem danh sách của tài khoản trong môn học. [API danh sách thành viên](https://developerdocs.instructure.com/services/canvas/resources/courses#method.courses.users)
+Ví dụ, khi cần tìm sinh viên tên Anh trong lớp Mạng máy tính, dùng `list_courses` với `query` là tên hoặc mã lớp như `INT2213_6`. Đối chiếu mã lớp nếu có nhiều lớp trùng tên. Gọi `list_course_members` với `course_id` vừa tìm được, `query` là `Anh` và `role` là `Student`. Với tên chỉ có một ký tự, MCP lọc từng trang theo tên trên máy, bỏ qua dấu và chữ hoa. Tiếp tục đọc khi còn `next_cursor` kể cả khi trang hiện tại rỗng.
+
+Bỏ trống `role` hoặc dùng `All Roles` để tìm trong toàn lớp. Các nhãn hỗ trợ gồm `Student`, `Teacher`, `Supervisor`, `Read-Only`, `TA`, `Designer` và `Observer`. Có thể dùng dạng viết thường. Canvas áp dụng quyền xem danh sách của tài khoản trong môn học. [API danh sách thành viên](https://developerdocs.instructure.com/services/canvas/resources/courses#method.courses.users)
+
+`list_course_roles` nhận `course_id` và bộ lọc tên `query` tùy chọn. Công cụ đọc các trang thành viên, đếm mỗi ID một lần trong tổng số và một lần cho từng vai trò. `unclassified` là số người chưa xác định được vai trò. Nếu có người giữ nhiều vai trò, tổng số theo từng vai trò có thể lớn hơn số người.
 
 ### Tìm tệp và đọc PDF của môn
 

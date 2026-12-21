@@ -253,6 +253,76 @@ globalThis.fetch = async (url, options) => {
     return Response.json([assignment('83', '9007199254740993', 10_800_000, { context_name: null })])
   }
 
+  const rolesMatch = /^\/api\/v1\/courses\/(880[1-5])\/users$/.exec(url.pathname)
+  if (rolesMatch) {
+    const courseId = rolesMatch[1]
+    const type = url.searchParams.get('enrollment_type[]')
+    const role = url.searchParams.get('enrollment_role[]')
+    const query = url.searchParams.get('search_term')
+    const page = url.searchParams.get('page')
+    assert.deepEqual(url.searchParams.getAll('include[]'), ['enrollments'])
+    assert.deepEqual([...url.searchParams.keys()].sort(), [
+      'include[]', 'per_page', ...(type ? ['enrollment_type[]'] : []),
+      ...(role ? ['enrollment_role[]'] : []), ...(query ? ['search_term'] : []),
+      ...(page ? ['page'] : []),
+    ].sort())
+    if (courseId === '8802') {
+      assert.equal(url.searchParams.get('per_page'), '1')
+      assert.equal(query, 'Nguyễn Ánh 😀')
+      if (role) {
+        assert.ok(['Supervisor', 'Read-Only'].includes(role))
+        assert.equal(type, null, 'Vai trò tùy chỉnh phải dùng enrollment_role[]')
+      } else if (type) assert.ok(['teacher', 'ta', 'student'].includes(type))
+      if (page) {
+        assert.equal(page, 'roles/two')
+        return Response.json([])
+      }
+      const next = new URL(url)
+      next.searchParams.set('page', 'roles/two')
+      next.searchParams.set('search_term', 'Bộ lọc lạ')
+      next.searchParams.set('per_page', '50')
+      next.searchParams.set('enrollment_role[]', 'Sai vai trò')
+      next.searchParams.set('enrollment_type[]', 'observer')
+      return Response.json([{ id: '901', name: 'Nguyễn Ánh 😀', enrollments: [{ role: role ?? type ?? 'Student' }] }], {
+        headers: { Link: `<${next.href}>; rel="next"` },
+      })
+    }
+    assert.equal(url.searchParams.get('per_page'), '50')
+    assert.equal(type, null)
+    assert.equal(role, null)
+    if (courseId === '8804') return Response.json({ message: 'private-auth-error' }, { status: 401 })
+    if (courseId === '8803') return Response.json([])
+    if (query) assert.equal(query, 'Nguyễn 😀')
+    if (page) {
+      assert.equal(page, 'summary/two')
+      if (courseId === '8805') return Response.json({ message: 'private-auth-error' }, { status: 403 })
+      if (query) return Response.json([{ id: '910', name: 'Nguyễn 😀 B', enrollments: [{ type: 'StudentEnrollment' }] }])
+      return Response.json([
+        { id: '901', name: 'Trùng người', enrollments: [{ role: 'Supervisor', type: 'TeacherEnrollment' }] },
+        { id: 903, name: 'Trùng đa vai trò', enrollments: [{ type: 'TeacherEnrollment' }, { role: 'TA' }] },
+        { id: '904', name: 'Trùng ID số và chuỗi', enrollments: [{ role: 'Student' }] },
+        { id: '905', name: 'Trùng thiếu vai trò' },
+        { id: '906', name: 'Quan sát', enrollments: [{ role: 'Vai trò riêng', type: 'ObserverEnrollment' }] },
+        { id: '907', name: 'Vai trò chưa biết', enrollments: [{ role: 'Unknown', type: 'UnknownEnrollment' }] },
+        { id: '909', name: 'Sinh viên khác', enrollments: [{ type: 'StudentEnrollment' }] },
+      ])
+    }
+    const next = new URL(url)
+    next.searchParams.set('page', 'summary/two')
+    next.searchParams.set('per_page', '1')
+    next.searchParams.set('search_term', 'Không được thay bộ lọc')
+    const items = query
+      ? [{ id: '903', name: 'Nguyễn 😀 A', enrollments: [{ type: 'TeacherEnrollment' }] }]
+      : [
+        { id: '901', name: 'Người giám sát', enrollments: [{ role: 'Supervisor', type: 'TeacherEnrollment' }, { role: 'Supervisor', type: 'TeacherEnrollment' }] },
+        { id: '902', name: 'Chỉ đọc', enrollments: [{ role: 'Read-Only', type: 'StudentEnrollment' }] },
+        { id: '903', name: 'Đa vai trò', email: 'private-role@example.invalid', sis_user_id: 'SIS-PRIVATE', enrollments: [{ type: 'TeacherEnrollment', grades: 'private-grades' }, { type: 'TeacherEnrollment' }, { type: 'TaEnrollment' }] },
+        { id: 904, name: 'Sinh viên', enrollments: [{ role: 'Student' }] },
+        { id: '905', name: 'Thiếu vai trò' },
+      ]
+    return Response.json(items, { headers: { Link: `<${next.href}>; rel="next"` } })
+  }
+
   const membersMatch = /^\/api\/v1\/courses\/(9007199254740993|321|7403|771[1-4])\/users$/.exec(url.pathname)
   if (membersMatch) {
     const courseId = membersMatch[1]
