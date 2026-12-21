@@ -132,6 +132,24 @@ export class CanvasApi {
     if (!validCourseFile(file) || String(file.id) !== String(fileId)) {
       throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về đúng thông tin tệp.')
     }
+    return this.#downloadPdf(courseId, file, token, signal)
+  }
+
+  // Caller chỉ truyền tệp đã đối chiếu với submission của chính tài khoản.
+  async submissionPdf(courseId, file) {
+    if (!validId(courseId) || !validCourseFile(file)) {
+      throw new CanvasError('INVALID_RESPONSE', 'Thông tin tệp đã nộp không hợp lệ.')
+    }
+    const url = typeof file.url === 'string' ? URL.parse(file.url, PORTAL_ORIGIN) : null
+    const paths = new Set(['/files/' + file.id + '/download', '/courses/' + courseId + '/files/' + file.id + '/download'])
+    if (url?.origin !== PORTAL_ORIGIN || !paths.has(url.pathname)) {
+      throw new CanvasError('UNSAFE_FILE_URL', 'Địa chỉ tệp đã nộp không thuộc đường tải được phép của UET-LMS.')
+    }
+    return this.#downloadPdf(courseId, file, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
+  }
+
+  async #downloadPdf(courseId, file, token, signal) {
+    const fileId = String(file.id)
     if (file.locked_for_user === true || file.hidden_for_user === true) {
       throw new CanvasError('FORBIDDEN', 'Tài khoản chưa có quyền đọc tệp này.', 403)
     }
@@ -252,6 +270,17 @@ export class CanvasApi {
     if (String(data?.id) !== String(assignmentId) || String(data?.course_id) !== String(courseId)) {
       throw new CanvasError('INVALID_RESPONSE', 'UET-LMS trả về bài tập không khớp yêu cầu.')
     }
+    return data
+  }
+
+  async ownSubmission(courseId, assignmentId) {
+    if (!validId(courseId) || !validId(assignmentId)) {
+      throw new CanvasError('INVALID_TARGET', 'Cần đúng mã môn và mã bài tập.')
+    }
+    const url = new URL('/api/v1/courses/' + courseId + '/assignments/' + assignmentId + '/submissions/self', PORTAL_ORIGIN)
+    url.searchParams.append('include[]', 'submission_comments')
+    url.searchParams.append('include[]', 'rubric_assessment')
+    const { data } = await this.#get(url, this.#token(), AbortSignal.timeout(API_TIMEOUT_MS))
     return data
   }
 

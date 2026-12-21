@@ -48,6 +48,7 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
     assert.deepEqual(tools.map(({ name }) => name).sort(), [
       'cancel_homework',
       'check_connection',
+      'check_homework_link',
       'delete_discussion_entry',
       'get_homework',
       'get_homework_settings',
@@ -67,7 +68,9 @@ test('máy chủ stdio công bố quyền đọc/ghi và gọi được qua MCP 
       'preview_homework',
       'read_course_pdf',
       'read_course_pdf_page',
+      'read_homework_pdf',
       'record_homework_notice',
+      'review_homework',
       'schedule_homework',
       'search_inbox_recipients',
       'send_inbox_message',
@@ -730,6 +733,9 @@ test('tùy chọn bài tập mặc định tắt, chỉ xem trước sau khi b�
     assert.deepEqual((await call('get_homework_settings')).structuredContent, { enabled: false, plans: [] })
     for (const [name, args] of [
       ['get_homework', target],
+      ['review_homework', target],
+      ['check_homework_link', { ...target, url: 'https://example.invalid/not-the-submission' }],
+      ['read_homework_pdf', { ...target, file_id: '999999' }],
       ['preview_homework', draft],
       ['record_homework_notice', { ...target, due_at: new Date().toISOString(), gmail_id: '1234567890abcdef' }],
       ['schedule_homework', { ...draft, approval: 'a'.repeat(64) }],
@@ -744,6 +750,24 @@ test('tùy chọn bài tập mặc định tắt, chỉ xem trước sau khi b�
     assert.equal(homework.structuredContent.status, 'unsubmitted')
     assert.equal(homework.structuredContent.kind, 'homework')
     assert.equal(homework.structuredContent.eligible, false)
+    const reviewed = await call('review_homework', target)
+    assert.equal(reviewed.isError, undefined, JSON.stringify(reviewed))
+    assert.equal(reviewed.structuredContent.name, 'BTVN 1')
+    assert.equal(reviewed.structuredContent.status, 'unsubmitted')
+    assert.equal(reviewed.structuredContent.description_html, '<p>Tính 1 + 1.</p>')
+    assert.equal(reviewed.structuredContent.body_html, null)
+    assert.deepEqual(reviewed.structuredContent.links, [])
+    assert.equal(reviewed.structuredContent.feedback.available, true)
+    assert.equal(reviewed.structuredContent.feedback.comments.length, 1)
+    assert.equal(reviewed.structuredContent.feedback.comments[0].text, 'Cần giải thích')
+    assert.equal(Date.parse(reviewed.structuredContent.feedback.comments[0].created_at), Date.parse('2026-12-21T08:00:00Z'))
+    assert.doesNotMatch(JSON.stringify(reviewed), /TÊN TÁC GIẢ RIÊNG TƯ|author_name|private-feedback@example\.invalid/)
+    const invalidLink = await call('check_homework_link', { ...target, url: 'https://example.invalid/not-the-submission' })
+    assert.equal(invalidLink.isError, true)
+    assert.equal(JSON.parse(invalidLink.content[0].text).code, 'LINK_NOT_IN_SUBMISSION')
+    const invalidFile = await call('read_homework_pdf', { ...target, file_id: '999999' })
+    assert.equal(invalidFile.isError, true)
+    assert.equal(JSON.parse(invalidFile.content[0].text).code, 'ATTACHMENT_NOT_FOUND')
     const due_at = homework.structuredContent.due_at
     const wrongDue = new Date(Date.parse(due_at) + 1000).toISOString()
     const wrongNotice = await call('record_homework_notice', { ...target, due_at: wrongDue, gmail_id: '1234567890abcdef' })

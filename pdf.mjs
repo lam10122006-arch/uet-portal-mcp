@@ -46,7 +46,7 @@ export async function renderPdfPage(bytes, pageNumber) {
   }
 }
 
-export async function readPdfPages(bytes, startPage, maxPages) {
+export async function readPdfPages(bytes, startPage, maxPages, { includeLinks = false } = {}) {
   const { getDocument } = await import('unpdf/pdfjs')
   const task = getDocument({
     data: Uint8Array.from(bytes),
@@ -73,7 +73,23 @@ export async function readPdfPages(bytes, startPage, maxPages) {
         if (text.trimEnd().length > MAX_PAGE_TEXT) break
       }
       text = text.trim()
-      pages.push({ page: number, text: text.slice(0, MAX_PAGE_TEXT), truncated: text.length > MAX_PAGE_TEXT })
+      const result = { page: number, text: text.slice(0, MAX_PAGE_TEXT), truncated: text.length > MAX_PAGE_TEXT }
+      if (includeLinks) {
+        const links = new Set()
+        let linksTruncated = false
+        // Chỉ đọc liên kết từ annotation, không mở hay tải đích URL.
+        for (const annotation of await page.getAnnotations({ intent: 'display' })) {
+          if (annotation.subtype !== 'Link' || typeof annotation.url !== 'string' || annotation.url.length > 10000) continue
+          const url = URL.parse(annotation.url)
+          if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password) continue
+          if (links.has(url.href)) continue
+          if (links.size >= 50) { linksTruncated = true; break }
+          links.add(url.href)
+        }
+        result.links = [...links]
+        result.links_truncated = linksTruncated
+      }
+      pages.push(result)
       page.cleanup()
     }
     return {

@@ -6,6 +6,7 @@ import { CanvasApi, CanvasError, PORTAL_ORIGIN } from './canvas.mjs'
 import { loadPortalToken, sealHomework, unsealHomework } from './token.mjs'
 import { checkEligibility, makePreview, submissionStatus, taskKind } from './homework-guard.mjs'
 import { scheduleWindowsJob } from './homework-scheduler.mjs'
+import { checkHomeworkLink, readHomeworkPdf, reviewHomework } from './homework-review.mjs'
 
 const fail = (code, message) => { throw new CanvasError(code, message) }
 const validId = value => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)
@@ -238,7 +239,12 @@ export function createHomework({
       })
     }
   }
-  return { settings, configure, inspect, record, preview, arm, cancel, run }
+  return {
+    settings, configure, inspect, record, preview, arm, cancel, run,
+    review: async target => reviewHomework(api, accountId, await read(target)),
+    readPdf: async target => readHomeworkPdf(api, accountId, await read(target), target),
+    checkLink: async target => checkHomeworkLink(api, accountId, await read(target), target),
+  }
 }
 
 // Mỗi thao tác giữ nguyên token đã xác thực, kể cả khi người dùng đổi tài khoản ở cửa sổ khác.
