@@ -2,6 +2,8 @@ export const PORTAL_ORIGIN = 'https://portal.uet.vnu.edu.vn'
 
 const API_TIMEOUT_MS = 15_000
 const MAX_PAGES = 10
+const MAX_PDF_SIZE = 20 * 1024 * 1024
+const FILE_CDN_ORIGINS = new Set(['https://cdn-files.uet.vnu.edu.vn', 'https://s3.evgcloud.net'])
 
 const httpErrors = {
   401: ['UNAUTHORIZED', 'UET-LMS từ chối token. Kiểm tra hạn và nơi cấp token.'],
@@ -80,6 +82,72 @@ export class CanvasApi {
   courses(enrollmentState, limit) {
     const filters = enrollmentState ? { enrollment_state: enrollmentState } : {}
     return this.#list('/api/v1/courses', filters, limit)
+  }
+
+  courseFiles(courseId, { query, limit, cursor }) {
+    const filters = query === undefined ? {} : { search_term: query }
+    return this.#readPage('/api/v1/courses/' + courseId + '/files', filters, {
+      limit,
+      cursor,
+      validItem: validCourseFile,
+      invalidResponse: 'UET-LMS không trả về danh sách tệp hợp lệ.',
+    })
+  }
+
+  async coursePdf(courseId, fileId) {
+    const token = this.#token()
+    const signal = AbortSignal.timeout(API_TIMEOUT_MS)
+    const path = '/api/v1/courses/' + courseId + '/files/' + fileId
+    const { data: file } = await this.#get(new URL(path, PORTAL_ORIGIN), token, signal)
+    if (!validCourseFile(file) || String(file.id) !== String(fileId)) {
+      throw new CanvasError('INVALID_RESPONSE', 'UET-LMS không trả về đúng thông tin tệp.')
+    }
+    if (file.locked_for_user === true || file.hidden_for_user === true) {
+      throw new CanvasError('FORBIDDEN', 'Tài khoản chưa có quyền đọc tệp này.', 403)
+    }
+    const type = file['content-type']?.split(';', 1)[0].trim().toLowerCase()
+    if (type !== 'application/pdf' &&
+        !((!type || type === 'application/octet-stream') && /\.pdf$/i.test(file.display_name))) {
+      throw new CanvasError('UNSUPPORTED_FILE_TYPE', 'Công cụ chỉ đọc tệp PDF.')
+    }
+    if (file.size > MAX_PDF_SIZE) throw pdfTooLarge()
+
+    let url = typeof file.url === 'string' ? URL.parse(file.url, PORTAL_ORIGIN) : null
+    const portalPaths = new Set(['/files/' + fileId + '/download', '/courses/' + courseId + '/files/' + fileId + '/download'])
+    for (let i = 0; i < 5; i++) {
+      const fromPortal = url?.origin === PORTAL_ORIGIN && portalPaths.has(url.pathname)
+      const fromCdn = FILE_CDN_ORIGINS.has(url?.origin) &&
+        /^\/uet\/account_\d+\/attachments\/\d+\/.+/.test(url.pathname)
+      if (!url || url.username || url.password || url.hash ||
+          url.searchParams.has('access_token') || (!fromPortal && !fromCdn)) {
+        throw new CanvasError('UNSAFE_FILE_URL', 'Địa chỉ tải tệp nằm ngoài máy chủ tệp được hỗ trợ của UET-LMS.')
+      }
+      let response
+      try {
+        // Token Canvas chỉ được gửi tới Portal, kể cả khi Portal chuyển hướng tải tệp.
+        response = await this.fetch(url, {
+          method: 'GET',
+          redirect: 'manual',
+          signal,
+          headers: fromPortal ? { Authorization: 'Bearer ' + token } : {},
+        })
+      } catch {
+        throw new CanvasError('PORTAL_UNAVAILABLE', 'Không tải được tệp từ UET-LMS trong thời gian cho phép.')
+      }
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location')
+        await response.body?.cancel().catch(() => {})
+        url = location ? URL.parse(location, url) : null
+        continue
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {})
+        const [code, message] = httpErrors[response.status] ?? ['PORTAL_ERROR', 'Máy chủ tệp UET-LMS trả về lỗi.']
+        throw new CanvasError(code, message, response.status)
+      }
+      return { file, bytes: await readPdfBytes(response) }
+    }
+    throw new CanvasError('UNSAFE_FILE_URL', 'Máy chủ UET-LMS chuyển hướng tải tệp quá nhiều lần.')
   }
 
   courseMembers(courseId, { role, query, limit, cursor }) {
@@ -387,6 +455,46 @@ export class CanvasApi {
 function validId(value) {
   return (typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value)) ||
     (Number.isSafeInteger(value) && value > 0)
+}
+
+function validCourseFile(file) {
+  return validId(file?.id) && typeof file.display_name === 'string' && file.display_name.trim().length > 0 &&
+    (file['content-type'] == null || typeof file['content-type'] === 'string')
+}
+
+function pdfTooLarge() {
+  return new CanvasError('FILE_TOO_LARGE', 'PDF vượt giới hạn 20 MiB mỗi lần đọc.')
+}
+
+async function readPdfBytes(response) {
+  if (Number(response.headers.get('content-length')) > MAX_PDF_SIZE) {
+    await response.body?.cancel().catch(() => {})
+    throw pdfTooLarge()
+  }
+  const reader = response.body?.getReader()
+  if (!reader) throw new CanvasError('INVALID_PDF', 'Máy chủ không trả về dữ liệu PDF.')
+  let length = 0
+  const chunks = []
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      length += value.length
+      if (length > MAX_PDF_SIZE) throw pdfTooLarge()
+      chunks.push(value)
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {})
+    if (error instanceof CanvasError) throw error
+    throw new CanvasError('PORTAL_UNAVAILABLE', 'Không nhận đủ dữ liệu PDF từ UET-LMS.')
+  } finally {
+    reader.releaseLock()
+  }
+  const bytes = Buffer.concat(chunks, length)
+  if (!bytes.subarray(0, 1024).includes('%PDF-')) {
+    throw new CanvasError('INVALID_PDF', 'Máy chủ không trả về dữ liệu PDF hợp lệ.')
+  }
+  return bytes
 }
 
 export function inboxConversationUrl(conversationId, scope = 'inbox') {

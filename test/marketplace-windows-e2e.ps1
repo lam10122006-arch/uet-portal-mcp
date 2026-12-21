@@ -132,7 +132,7 @@ if ($UseInstalledMcpCommand) {
     [Console]::Error.WriteLine('Codex Marketplace đã cài UET Portal ' + $installation.version + '. Đang gọi manifest MCP đã cài.')
     $childEnvironment['UET_MCP_TEST_PLUGIN_ROOT'] = $pluginRoot
     $null = $childEnvironment.Remove('PROCESSOR_ARCHITECTURE')
-    $testOutput = Invoke-TestProgram -Executable $driver -Arguments @('--test', (Join-Path $PSScriptRoot 'stdio.test.mjs')) -LogName 'mcp-e2e'
+    $testOutput = Invoke-TestProgram -Executable $driver -Arguments @('--test', (Join-Path $PSScriptRoot 'stdio.test.mjs'), (Join-Path $PSScriptRoot 'course-files.test.mjs')) -LogName 'mcp-e2e'
     [Console]::Error.WriteLine($testOutput.TrimEnd())
     $node = Join-Path $localData "UET Portal MCP/runtime/$runtimeName/node.exe"
     if ((Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash -ne $expectedHash) {
@@ -187,7 +187,7 @@ try {
     if ($uetServers.Count -ne 1) { throw "Cần đúng một server UET; thực tế: $($servers.name -join ', ')" }
     if ($servers.Count -ne 1) { throw 'Codex home cô lập vẫn nạp MCP ngoài UET.' }
     $tools = @($uetServers[0].tools.PSObject.Properties.Value | ForEach-Object { $_.name })
-    foreach ($tool in @('open_token_setup', 'check_connection', 'list_upcoming_assignments')) {
+    foreach ($tool in @('open_token_setup', 'check_connection', 'list_upcoming_assignments', 'list_course_files', 'read_course_pdf')) {
         if ($tools -notcontains $tool) { throw "MCP không khởi tạo đủ công cụ: thiếu $tool; có $($tools -join ', ')" }
     }
     $cacheRoot = Join-Path $codexHome 'plugins/cache'
@@ -204,7 +204,7 @@ try {
     if ($loaded.Count -eq 0) { throw 'Không có tiến trình MCP dùng Node runtime trong LOCALAPPDATA cô lập.' }
     if ($RunMcpTests) {
         $childEnvironment['UET_MCP_TEST_PLUGIN_ROOT'] = $pluginRoot
-        $testOutput = Invoke-TestProgram -Executable $runtimes[0].FullName -Arguments @('--test', (Join-Path $PSScriptRoot 'stdio.test.mjs')) -LogName 'mcp-e2e'
+        $testOutput = Invoke-TestProgram -Executable $runtimes[0].FullName -Arguments @('--test', (Join-Path $PSScriptRoot 'stdio.test.mjs'), (Join-Path $PSScriptRoot 'course-files.test.mjs')) -LogName 'mcp-e2e'
         [Console]::Error.WriteLine($testOutput.TrimEnd())
     }
     $result = [ordered]@{

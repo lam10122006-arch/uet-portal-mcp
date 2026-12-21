@@ -11,12 +11,16 @@ await build({
   platform: 'node',
   format: 'cjs',
   target: 'node22',
+  define: { 'import.meta.url': 'uetBundleUrl' },
+  banner: { js: "const uetBundleUrl = require('node:url').pathToFileURL(__filename).href" },
   outfile,
 })
 
-const bundledPackages = ['@modelcontextprotocol/core', '@modelcontextprotocol/server', '@opentelemetry/api', 'zod']
-for (const name of bundledPackages) {
-  const license = await readFile(`node_modules/${name}/LICENSE`, 'utf8')
+const bundledLicenses = ['@modelcontextprotocol/core', '@modelcontextprotocol/server', '@opentelemetry/api', 'zod', 'unpdf']
+  .map((name) => `${name}/LICENSE`)
+bundledLicenses.push('unpdf/dist/licenses/LICENSE_PDFJS')
+for (const name of bundledLicenses) {
+  const license = await readFile(`node_modules/${name}`, 'utf8')
   const comment = license.split(/\r?\n/).map((line) => `// ${line}`.trimEnd()).join('\n')
   await appendFile(outfile, `\n// ${name}\n${comment}\n`)
 }

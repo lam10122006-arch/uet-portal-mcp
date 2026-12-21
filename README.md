@@ -115,6 +115,8 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `open_token_setup` | Liên kết mở trang nhập token cục bộ trên Windows. |
 | `list_courses` | ID, mã, tên và thời gian môn học. Có thể lọc theo `enrollment_state`. |
 | `list_course_members` | Một trang thành viên theo `course_id`, gồm tên hiển thị, ID Canvas và vai trò nếu được cung cấp. Có thể lọc theo tên hoặc vai trò. |
+| `list_course_files` | Liệt kê hoặc tìm theo tên trong mục Files của môn học. Trả ID tệp, tên, loại, dung lượng và liên kết xem trên UET-LMS. |
+| `read_course_pdf` | Trích văn bản PDF theo trang, dùng ID tệp từ danh sách hoặc tham số `preview` trong liên kết UET-LMS. |
 | `list_assignments` | Bài tập, hạn nộp, liên kết Canvas và điểm đã công bố của tài khoản đang kết nối theo `course_id`. Kết quả có `score` (điểm nhận được), `points_possible` (điểm tối đa) và `grade` (giá trị theo thang chấm Canvas). Trường điểm chưa hiển thị có giá trị `null`. |
 | `list_upcoming_assignments` | Bài tập chưa hoàn thành sắp đến hạn trên các môn của tài khoản, theo thứ tự hạn nộp gần nhất. Gồm tên bài, môn, hạn nộp và liên kết Canvas. |
 | `list_announcements` | Thông báo theo `course_id`, mặc định trong 14 ngày. |
@@ -142,6 +144,12 @@ Hỏi Codex “Tuần tới tôi còn bài nào phải nộp trên UET-LMS?”. 
 ### Xem thành viên lớp
 
 Dùng `list_courses` để chọn môn học rồi gọi `list_course_members` với `course_id`. Có thể truyền một phần tên qua `query` hoặc lọc bằng `role` với giá trị `student` (sinh viên), `teacher` (giảng viên), `ta` (trợ giảng), `observer` (người quan sát) hoặc `designer` (người thiết kế khóa học). Canvas áp dụng quyền xem danh sách của tài khoản trong môn học. [API danh sách thành viên](https://developerdocs.instructure.com/services/canvas/resources/courses#method.courses.users)
+
+### Tìm tệp và đọc PDF của môn
+
+Hỏi Codex “Đọc Lab2.pdf môn Thiết kế số và vi xử lý”. Dùng `list_course_files` với `course_id` và một phần tên tệp qua `query`. Nếu kết quả có `next_cursor`, truyền giá trị đó vào `cursor` để đọc tiếp với cùng truy vấn. [API Files của Canvas](https://developerdocs.instructure.com/services/canvas/resources/files)
+
+Gọi `read_course_pdf` với `course_id` và `file_id`. Công cụ mặc định đọc 3 trang từ trang 1, tối đa 5 trang mỗi lần. Dùng `next_page` làm `start_page` để đọc tiếp. PDF được giới hạn ở 20 MiB và văn bản mỗi trang tối đa 8.000 ký tự. Tệp scan hoặc sơ đồ chỉ có ảnh cần mở trực tiếp trên UET-LMS để xem.
 
 ### Đọc Hộp thư và tin đã gửi
 
