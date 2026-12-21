@@ -4,7 +4,7 @@ import * as z from 'zod/v4'
 import { CanvasApi, CanvasError, COURSE_ROLES, inboxConversationUrl, PORTAL_ORIGIN } from './canvas.mjs'
 import { readPdfPages, renderPdfPage } from './pdf.mjs'
 import { createTokenSetup } from './setup-page.mjs'
-import { loadPortalToken, storePortalToken } from './token.mjs'
+import { hasStoredPortalToken, loadPortalToken, storePortalToken } from './token.mjs'
 
 const stringId = z.string().regex(/^[1-9]\d{0,19}$/)
 const targetId = z.union([stringId, z.int().positive()])
@@ -148,7 +148,7 @@ function createServer() {
     saveToken: storePortalToken,
   })
   const server = new McpServer(
-    { name: 'uet-portal', version: '1.4.0' },
+    { name: 'uet-portal', version: '1.5.0' },
     { instructions: [
       'Khi được yêu cầu thiết lập token trên Windows, gọi open_token_setup và gửi liên kết để người dùng tự nhập trong trình duyệt.',
       'Dùng list_courses để lấy course_id, list_assignments để lấy assignment_id, list_discussions để lấy topic_id và list_discussion_entries để lấy ID bài đăng.',
@@ -197,7 +197,8 @@ function createServer() {
     if (process.env.UET_PORTAL_TOKEN?.trim()) {
       throw new CanvasError('TOKEN_ENVIRONMENT_ACTIVE', 'Phiên này dùng token từ UET_PORTAL_TOKEN. Gỡ biến này khỏi cấu hình MCP rồi khởi động lại trước khi mở trang nhập token.')
     }
-    return openTokenSetup()
+    const firstSetup = !hasStoredPortalToken()
+    return { ...await openTokenSetup(), first_setup: firstSetup }
   }, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true })
 
   registerTool('check_connection', 'Kiểm tra token và trả về tên tài khoản UET-LMS đang kết nối.', z.strictObject({}), async () => {
