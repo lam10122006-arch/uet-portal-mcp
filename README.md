@@ -53,7 +53,11 @@ Bạn có thể yêu cầu Codex “Bật email thông báo UET Portal”, “Đ
 
 Lần đầu kết nối, Codex hỏi riêng **“Bạn có muốn bật hỗ trợ bài tập về nhà không?”**. Mặc định là **Bỏ qua**. Bạn có thể bật kiểm tra bài đã làm dù không nhận email. Bật hoặc tắt bằng câu “Bật hỗ trợ bài tập về nhà UET Portal” hoặc “Tắt hỗ trợ bài tập về nhà UET Portal”. Khi tắt, các lịch chưa gửi và biên nhận email của tính năng này được vô hiệu hóa.
 
-Khi đã bật, hỏi “Kiểm tra bài tập về nhà môn này tôi đã nộp chưa”. Codex đối chiếu trạng thái nộp và thời điểm nộp của chính tài khoản, phân biệt bài đã chấm, miễn, chưa nộp hoặc chưa đủ dữ liệu. Bạn cũng có thể yêu cầu xem lại lời giải. Khi chỉ có tên tệp đính kèm, cần cung cấp nội dung để kiểm tra đúng sai.
+Khi đã bật, hỏi “Kiểm tra bài tập về nhà môn này”. Codex đọc đề và bản đã nộp, đối chiếu từng yêu cầu, rồi nhận xét điểm đúng, lỗi và phần thiếu kèm vị trí trong bài. Kết quả phân biệt trạng thái nộp, nhận xét của Codex và phản hồi hoặc điểm do giảng viên công bố. Với PDF đã nộp, có thể đọc văn bản hoặc xem ảnh để kiểm tra công thức, bảng và bản scan. Tệp không đọc được hoặc tài liệu còn thiếu sẽ được ghi rõ.
+
+Phần rà soát còn kiểm tra số câu, các mục theo rubric nếu có, định dạng và tên tệp, thông tin sinh viên hoặc nhóm theo đề, đơn vị và ký hiệu, trích dẫn, tệp đính kèm, hạn và thời điểm nộp. Bài lập trình được đối chiếu yêu cầu đầu vào/đầu ra, trường hợp biên, phiên bản phụ thuộc, tệp được phép sửa và commit hoặc tag cần nộp trước hạn. Chỉ chạy mã sau khi rà nội dung trên bản sao biệt lập. Kết quả test chưa chạy sẽ được ghi rõ.
+
+Với liên kết trong bài hoặc PDF đã nộp, Codex kiểm tra khả năng xem khi chưa đăng nhập và ghi thời điểm kiểm tra. Link mở công khai là bằng chứng tại thời điểm đó, chưa xác nhận quyền đích danh của giảng viên hay việc thầy đã xem. Khi link yêu cầu đăng nhập, cần đối chiếu danh sách quyền chia sẻ với đúng tài khoản giảng viên bạn cung cấp nếu có kết nối hỗ trợ, hoặc nhờ bạn kiểm tra phần chia sẻ. Plugin không tự cấp hay đổi quyền. Link lỗi, bị từ chối hoặc chưa đủ dữ liệu sẽ được nêu riêng.
 
 Hẹn nộp áp dụng cho bài cá nhân ghi rõ bài tập về nhà, mở ít nhất **3 ngày (72 giờ)** và có hạn nộp cụ thể. Bài phải chưa nộp và đã có email nhắc đúng hạn được Gmail xác nhận gửi. Thi, quiz, bài nhóm, dự án và bài chỉ cho tải tệp lên được loại trừ. Hiện hỗ trợ văn bản và URL. Codex chuẩn bị hoặc kiểm tra lời giải khi bạn yêu cầu, trình bày toàn bộ bản đề nghị và xin bạn duyệt riêng từng bài trước khi đặt lịch.
 
@@ -148,6 +152,9 @@ Sau khi nạp cấu hình, gọi `check_connection` rồi thử “Liệt kê c�
 | `get_homework_settings` | Tùy chọn hỗ trợ bài tập và các lịch của tài khoản hiện tại, không trả nội dung lời giải. |
 | `set_homework_enabled` | Lưu lựa chọn bật hoặc tắt sau khi người dùng đồng ý. Tắt sẽ vô hiệu hóa lịch chưa gửi và biên nhận cũ. |
 | `get_homework` | Trạng thái nộp, đề bài, văn bản đã nộp, tên tệp đính kèm và điều kiện hẹn nộp của một bài. |
+| `review_homework` | Đọc dữ liệu đề và bản nộp, liên kết, tệp đính kèm, các mục cần rà soát và phản hồi hoặc rubric từ Portal để Codex nhận xét có bằng chứng. |
+| `read_homework_pdf` | Đọc văn bản và liên kết từng trang PDF thuộc bản nộp, hoặc trả ảnh trang đầu trong dải khi chọn `image`. |
+| `check_homework_link` | Kiểm tra ẩn danh một URL đã trích từ chính bài hoặc PDF đã nộp, trả trạng thái và thời điểm kiểm tra, không thay đổi quyền chia sẻ. |
 | `record_homework_notice` | Ghi nhận ID thư Gmail đã gửi nhắc đúng bài và hạn để xét điều kiện hẹn nộp. |
 | `preview_homework` | Xem trước toàn bộ nội dung, đích, hạn, mốc nộp và mã duyệt của bản đề nghị. |
 | `schedule_homework` | Đặt lịch nộp bản đã được duyệt trước hạn 5 phút. |

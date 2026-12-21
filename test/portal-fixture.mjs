@@ -436,6 +436,16 @@ globalThis.fetch = async (url, options) => {
   }
 
   switch (url.pathname) {
+    case '/api/v1/courses/123/assignments/456/submissions/self':
+      assert.deepEqual(url.searchParams.getAll('include[]').sort(), ['rubric_assessment', 'submission_comments'])
+      return Response.json({
+        user_id: '42', assignment_id: '456', workflow_state: 'unsubmitted',
+        submitted_at: null, body: null, url: null,
+        submission_comments: [{
+          comment: 'Cần giải thích', created_at: '2026-12-21T08:00:00Z',
+          author_name: 'TÊN TÁC GIẢ RIÊNG TƯ', author_email: 'private-feedback@example.invalid',
+        }],
+      })
     case '/api/v1/courses/123/assignments/456':
       assert.equal(url.searchParams.get('include[]'), 'submission')
       return Response.json({
